@@ -16,6 +16,7 @@
     @keyframes arrive { from { opacity: 0 } }
   </style>
   <link rel="stylesheet" href="/src/style.css">
+  <link rel="stylesheet" href="/src/buttons.css">
 </head>
 <body class="opening app" data-heat="calm">
   <!-- Opened by double-clicking the file, the page cannot load its 3D parts. Say what to do instead of showing it half built. -->
@@ -23,7 +24,7 @@
   <header class="title">
     <h1><img src="/icon.svg" alt="" width="20" height="20">Fracture</h1>
     <span class="doc" id="doc"></span>
-    <nav class="quick"><button class="btn main" id="qOpen">Open your part</button><button class="btn" id="qSamples" aria-expanded="false" aria-controls="menu">Examples</button><button class="btn" id="qAsk">Ask for help</button><button class="btn" id="qMode" aria-pressed="false">Advanced</button></nav>
+    <nav class="quick"><button class="btn main" id="qOpen" data-pic="open">Open your part</button><button class="btn" id="qSamples" data-pic="examples" aria-expanded="false" aria-controls="menu">Examples</button><button class="btn" id="qMode" data-pic="tools" aria-pressed="false">Advanced</button></nav>
     <input type="file" id="file" hidden>
   </header>
 
@@ -59,14 +60,6 @@
   <div class="menu" id="menu" hidden></div>
 
   <main>
-    <aside class="ask" id="chatbox" aria-label="Assistant" hidden>
-      <div class="askhead"><h2>Assistant</h2><button class="link" id="chatNew">Start over</button><button class="btn" id="chatClose">Close</button></div>
-      <div id="chat" role="log" aria-live="polite"></div>
-      <div id="ideas"><p>I can show you how anything here works, or do it for you.</p></div>
-      <p id="chatStatus" role="status" hidden></p>
-      <form id="chatForm"><label for="chatText" class="hide">Message</label><textarea id="chatText" rows="2" maxlength="1500" placeholder="What do you want to do?"></textarea><button class="btn main" id="chatSend">Send</button></form>
-      <p class="note">Your messages, the study and the face sizes go to Claude. The model file stays on this device.</p>
-    </aside>
     <nav class="tree" id="tree" aria-label="Parts of this test"></nav>
     <section class="stage" id="stage" aria-label="3D view">
       <canvas id="backdrop" aria-hidden="true"></canvas>
@@ -75,7 +68,7 @@
       <div class="legend" id="legend" hidden><select id="colors" aria-label="What the colors show"><option value="stress">Stress (MPa)</option><option value="limit">Used of limit</option><option value="light">Polarized light</option></select><div class="scale"><div id="ramp"></div><ol id="ticks"></ol></div><button class="link" id="tBend" aria-pressed="false">Show bending</button><span class="newkey" id="newKey" hidden>Added plastic</span></div>
       <div id="labels" aria-hidden="true"></div>
       <div class="cube" id="cube" role="group" aria-label="View direction"><div id="cubeBox"></div></div>
-      <button class="center" id="tFit" title="Show the whole part">Center</button>
+      <button class="center" id="tFit" data-pic="center" title="Show the whole part">Center</button>
       <div class="probe" id="tag" hidden><i></i><div><b></b><span></span></div></div>
       <div class="sides" id="sides" hidden><p id="sideA"></p><p id="sideB"></p><div class="split" id="split" role="slider" tabindex="0" aria-label="Before and after divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><i></i></div></div>
       <div class="load" id="loadbar" hidden>
@@ -84,11 +77,17 @@
         <div class="track"><input type="range" id="load" min="0" max="1000"><i id="limitMark"><em></em></i></div>
         <output id="loadKg"></output><span id="loadState"></span>
       </div>
+      <section class="maker" id="hunt" aria-label="What the computer is doing" hidden>
+        <div class="makerSay"><h2 id="huntTitle" role="status"></h2><p id="huntText"></p></div>
+        <div class="makerCount"><strong id="huntCount"></strong><span id="huntWhat"></span></div>
+        <div class="climb" id="climb" hidden><div><i id="climbBest"></i><i id="climbWas"></i><em id="climbNeed"></em></div><p><span id="climbA"></span><b id="climbB"></b></p></div>
+        <ol id="huntSteps"><li>Find the weak spot</li><li>Try trusses</li><li>Test the best ones</li></ol>
+      </section>
       <div class="open" id="opening">
         <div class="brand"><img src="/icon.svg" alt="" width="30" height="30">Fracture</div>
         <div class="say"><h2>See where your print breaks. <br>Then make it stronger.</h2>
           <button class="upload" id="openOwn"><svg viewBox="0 0 72 72" aria-hidden="true"><path class="bed" d="M6 46 36 60 66 46 36 32Z"/><path class="side" d="M22 26 36 33V51L22 44Z"/><path class="front" d="M50 26 36 33V51L50 44Z"/><path class="lid" d="M22 26 36 19 50 26 36 33Z"/><path class="way" d="M36 2V14M30.500 9 36 14.500 41.500 9"/></svg><span><b id="upTitle">Drop your 3D file here</b><span id="upText"><span class="mouse">or click to choose it</span><span class="touch">Tap to choose it</span></span><small>STL, OBJ or 3MF. One part, not a whole project.</small></span></button>
-          <div class="starts"><button class="btn" id="enter">No file? Try this arm</button><button class="btn" id="enterAsk">Ask for help</button></div></div>
+          <div class="starts"><button class="btn" id="enter" data-pic="arm">No file? Try this arm</button></div></div>
         <div class="live"><div class="choices" id="openChoices" role="group" aria-label="Ways to fix it" hidden></div>
         <p class="now" id="now" role="status"></p></div>
       </div>
@@ -101,7 +100,7 @@
       <div data-view="use">
         <h2>How will you use it?</h2>
         <div class="uses" id="uses" role="group" aria-label="Ways to use the part"></div>
-        <button class="btn wide" id="byHand">None of these. I will click the sides</button>
+        <button class="btn wide" id="byHand" data-pic="hand">None of these. I will click the sides</button>
       </div>
       <div data-view="held">
         <h2>Where is it fixed?</h2><p>Click that side on the part. It turns green.</p>
@@ -113,7 +112,7 @@
         <div class="picks" id="pushPicks" role="group" aria-label="Quick choices"></div>
         <div class="picked"><span id="pushText"></span><button class="link" data-clear="push">Clear</button></div>
         <h3>Which way?</h3>
-        <div class="ways" id="ways" role="group" aria-label="Direction"><button data-way="0,0,-1">Down</button><button data-way="0,0,1">Up</button><button data-way="in">Into it</button><button data-way="out">Pull away</button></div>
+        <div class="ways" id="ways" role="group" aria-label="Direction"><button data-way="0,0,-1" data-pic="down">Down</button><button data-way="0,0,1" data-pic="up">Up</button><button data-way="in" data-pic="into">Into it</button><button data-way="out" data-pic="away">Pull away</button></div>
       </div>
       <div data-view="weight">
         <h2>How much weight?</h2>
@@ -125,7 +124,7 @@
         <div class="picks" id="clearPicks" role="group" aria-label="Quick choices"></div>
         <div class="picked"><span id="clearText2"></span><button class="link" id="clearNone">Clear</button></div>
       </div>
-      <div data-view="held force clear" class="field more"><span id="brushLabel">Click selects</span><div class="seg" id="brush" role="group" aria-labelledby="brushLabel"><button data-brush="face" aria-pressed="true">Whole side</button><button data-brush="spot" aria-pressed="false">Small spot</button></div></div>
+      <div data-view="held force clear" class="field more"><span id="brushLabel">Click selects</span><div class="seg" id="brush" role="group" aria-labelledby="brushLabel"><button data-brush="face" data-pic="whole" aria-pressed="true">Whole side</button><button data-brush="spot" data-pic="dot" aria-pressed="false">Small spot</button></div></div>
       <div data-view="force"><details class="fold" id="moreLoad"><summary>More settings</summary>
         <div class="field"><label for="loadName">Name</label><input id="loadName" maxlength="24"></div>
         <div class="field"><label for="dir">Exact direction</label><select id="dir"><option value="0,0,-1">Down (−Z)</option><option value="0,0,1">Up (+Z)</option><option value="1,0,0">+X</option><option value="-1,0,0">−X</option><option value="0,1,0">+Y</option><option value="0,-1,0">−Y</option><option value="in">Into the face</option><option value="out">Away from the face</option></select></div>
@@ -133,7 +132,7 @@
       </div>
       <div data-view="weight" class="space" id="space">
         <h3 id="roomTitle">Can its shape change?</h3>
-        <div class="rooms" id="rooms" role="group" aria-labelledby="roomTitle"><button data-room="box">Same size</button><button data-room="open">Can grow</button><button data-room="same">Not at all</button></div>
+        <div class="rooms" id="rooms" role="group" aria-labelledby="roomTitle"><button data-room="box" data-pic="same">Same size</button><button data-room="open" data-pic="grow">Can grow</button><button data-room="same" data-pic="lock">Not at all</button></div>
         <p id="roomText"></p>
         <div class="picked"><span id="clearText"></span><button class="link" id="toClear">Pick sides</button></div>
       </div>
@@ -145,34 +144,33 @@
         <div class="field"><label for="infill">Infill</label><span class="unit"><input id="infill" type="number" min="5" max="100" step="5" value="20"><i>%</i></span></div>
         <div class="field"><label for="layers">Printed</label><select id="layers"><option value="2">Upright</option><option value="0">On its back</option><option value="1">On its side</option></select></div>
       </div>
-      <div data-view="held" class="foot"><button class="btn main big" id="nextStep">Next</button></div>
-      <div data-view="force" class="foot"><button class="btn main big" id="nextStep2">Next</button></div>
-      <div data-view="clear" class="foot"><button class="btn main big" id="clearDone">Done</button></div>
-      <div data-view="weight layers" class="foot"><button class="btn main big" id="solve2">Test it</button></div>
+      <div data-view="held" class="foot"><button class="btn main big" id="nextStep" data-pic="next">Next</button></div>
+      <div data-view="force" class="foot"><button class="btn main big" id="nextStep2" data-pic="next">Next</button></div>
+      <div data-view="clear" class="foot"><button class="btn main big" id="clearDone" data-pic="ok">Done</button></div>
+      <div data-view="weight layers" class="foot"><button class="btn main big" id="solve2" data-pic="test">Test it</button></div>
       <div data-view="solving"><h2 id="solveTitle">Testing it</h2><p id="solving"></p><strong class="count" id="solveCount"></strong><p id="solveNote" hidden>small cubes, each one pushing on the next</p></div>
       <div data-view="results">
-        <div class="score" id="score"><h2 id="verdict"></h2><strong id="holds"></strong><p id="why"></p></div><button class="btn wide" id="snap1" data-snap><span>Watch it break</span></button><div class="seg cases" id="cases" role="group" aria-label="Load shown" hidden></div>
+        <div class="score" id="score"><h2 id="verdict"></h2><strong id="holds"></strong><p id="why"></p></div><button class="btn wide" id="snap1" data-pic="snap" data-snap><span>Watch it break</span></button><div class="seg cases" id="cases" role="group" aria-label="Load shown" hidden></div>
         <section class="story"><h3 id="problemTitle">What is wrong</h3><p id="problem"></p></section>
-        <div class="hunt" id="hunt" hidden><b>Finding the best fixes</b><span id="huntText"></span><div id="huntDots" aria-hidden="true"></div></div>
-        <p class="note" id="noFix" hidden>No added plastic helped by 10% or more. Try a stronger plastic or another layer direction.</p><div class="foot" id="again" hidden><button class="btn main big" id="slimGo" hidden>Use less plastic</button><button class="btn main big" id="againGo">Show the fix</button></div>
+        <p class="note" id="noFix" hidden>No added plastic helped by 10% or more. Try a stronger plastic or another layer direction.</p><div class="foot" id="again" hidden><button class="btn main big" id="slimGo" data-pic="less" hidden>Use less plastic</button><button class="btn main big" id="againGo" data-pic="truss">Show the fix</button></div>
         <section class="turns" id="turns" aria-labelledby="turnsTitle" hidden><h3 id="turnsTitle">Best way to print it</h3><p id="turnsWhy">Prints split most easily between layers, so how the part lies matters.</p>
-          <div class="lies" id="lies" role="group" aria-labelledby="turnsTitle"></div><p id="turnsText" aria-live="polite"></p><button class="btn wide" id="turnsGo" hidden></button></section>
+          <div class="lies" id="lies" role="group" aria-labelledby="turnsTitle"></div><p id="turnsText" aria-live="polite"></p><button class="btn wide" id="turnsGo" data-pic="turn" hidden></button></section>
         <details class="fold"><summary>All the numbers</summary><table id="table"></table><p class="note" id="matNote" hidden></p></details>
       </div>
       <div data-view="change">
         <div class="score good"><h2 id="changeName"></h2><strong id="holds2"></strong><p id="changeWas"></p></div><h3>Pick your fix</h3><div class="choices" id="choices" role="group" aria-label="Pick your fix"></div><section class="story"><h3>What was wrong</h3><p id="problem2"></p><h3>How it was solved</h3><p id="changeWhy"></p></section><p class="note" id="pickedFrom" hidden></p>
-        <div class="pair"><button class="btn" id="compare2" aria-pressed="false">Before and after</button><button class="btn" id="snap2" data-snap><span>Break it</span></button></div>
-        <div class="fits" id="fits"><p>Must something else fit there?</p><div class="pair"><button class="btn" id="inWay">It is in the way</button><button class="btn" id="toClear2">Keep sides clear</button></div></div>
-        <div class="foot"><button class="btn main big" id="save2">Download stronger part</button><button class="btn big" id="tFusion" hidden>Put in Fusion</button></div><p class="slicer" id="slicer" hidden></p>
+        <div class="pair"><button class="btn" id="compare2" data-pic="compare" aria-pressed="false">Before and after</button><button class="btn" id="snap2" data-pic="snap" data-snap><span>Break it</span></button></div>
+        <div class="fits" id="fits"><p>Must something else fit there?</p><div class="pair"><button class="btn" id="inWay" data-pic="block">It is in the way</button><button class="btn" id="toClear2" data-pic="clear">Keep sides clear</button></div></div>
+        <div class="foot"><button class="btn main big" id="save2" data-pic="save">Download stronger part</button><button class="btn big" id="tFusion" data-pic="fusion" hidden>Put in Fusion</button></div><p class="slicer" id="slicer" hidden></p>
         <h3 id="optionsTitle">Other ways</h3><p id="worth" hidden></p><div class="options" id="options" role="group" aria-labelledby="optionsTitle"></div>
-        <details class="fold" id="cadFold"><summary>Draw it in your CAD</summary><button class="btn" id="dxf" hidden>Download the sketch (DXF)</button><ol id="steps"></ol></details>
+        <details class="fold" id="cadFold"><summary>Draw it in your CAD</summary><button class="btn" id="dxf" data-pic="sketch" hidden>Download the sketch (DXF)</button><ol id="steps"></ol></details>
         <details class="fold"><summary>All the numbers</summary><table id="changeTable" class="wide"></table></details>
-        <div class="foot"><button class="btn" id="back">Back to original</button></div>
+        <div class="foot"><button class="btn" id="back" data-pic="back">Back to original</button></div>
       </div>
-      <div data-view="results change" class="ends"><button class="btn wide" id="roomier" hidden></button><button class="btn wide" id="tReport">Save a report (PDF)</button></div>
+      <div data-view="results change" class="ends"><button class="btn wide" id="roomier" data-pic="grow" hidden></button><button class="btn wide" id="tReport" data-pic="report">Save a report (PDF)</button></div>
     </aside>
   </main>
-  <dialog class="trouble" id="trouble" aria-labelledby="troubleTitle"><svg viewBox="0 0 72 72" aria-hidden="true"><path class="side" d="M14 24 33 33V60L14 50Z"/><path class="front" d="M58 20 39 31V58L58 47Z"/><path class="lid" d="M14 24 34 14 38 21 33 25 36 29 33 33Z"/><path class="lid" d="M40 11 58 20 39 31 42 26 38 22 43 18Z"/></svg><div><h2 id="troubleTitle"></h2><p id="troubleText"></p><p class="todo" id="troubleTodo"></p><div class="fixes" id="troubleUnits"></div><div class="fixes"><button class="btn main" id="troublePick">Choose another file</button><button class="btn" id="troubleClose">Close</button></div></div></dialog>
+  <dialog class="trouble" id="trouble" aria-labelledby="troubleTitle"><svg viewBox="0 0 72 72" aria-hidden="true"><path class="side" d="M14 24 33 33V60L14 50Z"/><path class="front" d="M58 20 39 31V58L58 47Z"/><path class="lid" d="M14 24 34 14 38 21 33 25 36 29 33 33Z"/><path class="lid" d="M40 11 58 20 39 31 42 26 38 22 43 18Z"/></svg><div><h2 id="troubleTitle"></h2><p id="troubleText"></p><p class="todo" id="troubleTodo"></p><div class="fixes" id="troubleUnits"></div><div class="fixes"><button class="btn main" id="troublePick" data-pic="file">Choose another file</button><button class="btn" id="troubleClose" data-pic="close">Close</button></div></div></dialog>
 
   <footer class="status"><span id="hint" role="status"></span><div class="bar" id="bar" hidden><i></i></div><span class="safe">Estimate. Not a safe load rating.</span><span>mm, kg, MPa</span></footer>
   <script type="module" src="/src/main.ts"></script>

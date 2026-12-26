@@ -45,7 +45,7 @@ Open the address it prints. No file? Press **Try this arm**.
 
 You can also see how much the part holds printed on its side, upright or on its back, and which ways need supports. If nothing reaches twice the weight, Fracture shows the best it found and says so.
 
-Built for ForgeHacks December 2026. Work started December 22, 2026. Made with TypeScript, three.js, Manifold and Claude.
+Built for ForgeHacks December 2026. Work started December 22, 2026. Made with TypeScript, three.js and Manifold, and coded with help from Claude.
 
 ## How it finds the best fix
 **It draws trusses, not patches.** The best place for new plastic is often far from where the part breaks, and several thin arms that share the load beat one thick rib.
@@ -67,14 +67,6 @@ The opening screen is the same tool with its panels away: the drive arm is solve
 
 Parts are drawn in their true shape. Press Bending to see the bending made larger.
 
-## The assistant
-Claude (`claude-opus-5-6`) reads what you type and a list of the part's faces. It can set up the study, solve, test a change, make the part lighter, work every other control on the page (`use_site`), and guide someone by hand (`guide`). A guide points at the real buttons one step at a time and moves on when the person has done it. You can type during a guide to change your mind. The tools run the real solver in your browser, and Claude is told to use only numbers that come back from them.
-
-- Your message, the study settings and the face sizes are sent to Claude. The model file is not.
-- The key stays on the server (`server/ask.mjs`). The model, instructions and tools are fixed there, with limits on message size and on messages per visitor and per day.
-- If Claude's safety system declines a message, the API may retry it on another Claude model (the `fallbacks` setting).
-- Claude Opus 5.6 needs 30-day data retention on the Anthropic account.
-
 ## How it works
 - `src/engine/check.ts` looks at every file first: wrong type, cut off, too big, holes, wrong unit, separate parts, thin walls. It says what is wrong and what to do.
 - `src/engine/voxel.ts` cuts the part into cubes and measures how full each one is.
@@ -85,7 +77,7 @@ Claude (`claude-opus-5-6`) reads what you type and a list of the part's faces. I
 - `src/engine/design.ts` makes the ribs, corners and thicker faces. `src/engine/skin.ts` makes the smooth layer.
 - `src/helper.ts` lets several processor cores test shapes at the same time.
 - `src/engine/cut.ts` cuts the lighter version cleanly out of the original mesh (Manifold).
-- `src/faces.ts` describes the faces for the assistant. `src/assistant.ts` runs the conversation and its tools. `src/coach.ts` draws the frame and note that point at a button. `server/spots.json` lists the places it can point at, and a test checks that the list and the server agree.
+- `src/faces.ts` works out which triangles belong to one face, so one click picks a whole side.
 - `src/viewer.ts` draws the part, the plots, the split view and the animations. `src/rise.ts` works out where new plastic grows from, so a rib swells out of its corner and a brace reaches from one wall to the other instead of appearing.
 - `src/printer.ts` and `src/studio.ts` build the 3D printer and its light.
 - `src/engine/slice.ts` cuts the part into layers and plans the nozzle's route. The same plan decides where plastic appears, so the two always match.
@@ -102,16 +94,10 @@ Estimates for parts printed without defects, with small bends. Use them to compa
 
 Material values: Bambu Lab PETG Basic, ABS and TPU 95A data sheets, UltiMaker ABS, Polymaker PolyMide CoPA, and typical published values for PLA. Infill stiffness: Bean, Lopez-Anido and Vel, Applied Sciences 2022, 12, 2180.
 
-## Tests, assistant and hosting
+## Tests and hosting
 Run all the tests with `./runtests.sh`.
 
-Everything except the assistant works without a key. For the assistant, sign in or set a key first:
-```bash
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-```
-A key can also go in `.env` (copy `.env.example`). `.env` is ignored by git.
-
-To run the real server: `npm run build && npm start`, then open http://localhost:8080. When hosting, put the key in the host's secret settings, and set `TRUST_PROXY=1` if the host puts a proxy in front.
+Fracture is a plain website with no server side and no keys. Build it with `npm run build` and put the `dist` folder on any web host. To try the built site: `npm start`, then open http://localhost:8080.
 
 ## Fusion add-in
 1. Start Fracture with `npm run build && npm start`.

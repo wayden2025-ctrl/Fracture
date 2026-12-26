@@ -139,6 +139,8 @@ export const scoreOf = (t: Try | null): Score | null => { const last = t?.parts.
 /** One search for arms. level: how high they reach. seed: where it starts from. start: goes on from these arms. */
 export interface Weave { level: number; seed: number; aim: number; start?: Arm[]; /** what the full model said about the start */ peak?: number; rounds?: number; tries?: number; /** how far it may move away from the start, 0 to 1 */ free?: number; /** only makes the arms of the start this much wider */ scale?: number }
 export interface Woven { arms: Arm[]; idea: Idea; score: Score }
+/** What the search for arms is looking at right now, only to show it. tries: drawings compared since the last one. bars: each arm as from x y z, to x y z, width, height. */
+export interface Sketch { tries: number; bars: Float32Array }
 /** Scores designs, and solves the chosen ones fully. Other processor cores can do either. */
 export interface Rater { score(d: Named): Promise<Score | null>; finish(d: Named, id: Fix['id'], pick?: Fix['pick']): Promise<Fix | null>; weave(q: Weave): Promise<Woven[]> }
 /** The answer for the plain part, handed to other cores so they need not solve it again. */
@@ -523,14 +525,24 @@ export class Analysis {
    */
   weave({ level, seed, aim, start, peak, rounds = 3, tries = 4000, free = 0.3, scale }: Weave): Woven[] {
     const { job } = this, mat = job.print.material, z = [this.bed * (job.up ?? 1), level * (job.up ?? 1)].sort((x, y) => x - y) as [number, number], key = z.join(), bench = this.benches.get(key) ?? (() => { const fine = this.ground(z); const g = fine && this.ground(z, 4200); if (!g) return null; const b = new Bench(g, fine!, mat.along, Math.max(1.6, LINE * 4), 3); return b.works ? b : null })(); this.benches.set(key, bench); if (!bench) return []
+    const show = (arms: Arm[]) => { this.shown = performance.now(); this.watch?.({ tries: bench.tries - bench.told, bars: this.bars(arms, z, bench) }); bench.told = bench.tries }, tell = this.watch && ((q: Draft) => { if (performance.now() - this.shown > 130) show(q.arms) })
     const out: Woven[] = [], whole = meshVolume(job.positions); let flat = aim * bench.plain / this.result.peak, now = start ?? []
     const had = start && peak && bench.try(start); if (had) flat = had.peak * aim * 0.98 / peak!
     for (let i = 0; i < (scale ? 1 : rounds); i++) {
-      const cost = (q: Draft) => q.add / whole + (q.peak > flat ? 1.2 * (q.peak / flat - 1) : 0), again = i > 0 || !!start, runs = scale ? [] : Array.from({ length: again ? 2 : 3 }, (_, k) => bench.tune(now, flat, whole, tries, seed * 100 + i * 10 + k, again ? free : 1, start ? 5 : 4)!), d = scale ? { arms: bench.resize(start!, scale) } : runs.reduce((a, b) => cost(b) < cost(a) ? b : a); if (!d.arms.length || (scale && !bench.try(d.arms))) break
+      const cost = (q: Draft) => q.add / whole + (q.peak > flat ? 1.2 * (q.peak / flat - 1) : 0), again = i > 0 || !!start, runs = scale ? [] : Array.from({ length: again ? 2 : 3 }, (_, k) => bench.tune(now, flat, whole, tries, seed * 100 + i * 10 + k, again ? free : 1, start ? 5 : 4, tell)!), d = scale ? { arms: bench.resize(start!, scale) } : runs.reduce((a, b) => cost(b) < cost(a) ? b : a); if (!d.arms.length || (scale && !bench.try(d.arms))) break
+      if (this.watch) show(d.arms)
       const idea = this.woven(d.arms, z, bench), t = this.rate([{ family: { id: 'web', key: `web${JSON.stringify(d.arms)}${key}`, lo: 1, hi: 1, make: () => idea }, size: 1 }]); if (!t) { now = out.at(-1)?.arms ?? d.arms.slice(0, -1); continue }
       out.push({ arms: d.arms, idea, score: { peak: t.peak, grams: t.grams, added: t.added } }); now = d.arms
       const off = aim * 0.98 / t.peak; if (off > 1 && off < 1.05) break; flat *= Math.min(1.3, Math.max(0.7, off))
     }
+    return out
+  }
+  /** Hears about the drawings while they are being compared. It changes nothing about the search. */
+  watch?: (s: Sketch) => void
+  private shown = 0
+  private bars(arms: Arm[], z: [number, number], bench: Bench): Float32Array {
+    const a = this.job.layers, out = new Float32Array(arms.length * 8)
+    for (const [i, m] of arms.entries()) { const L = Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1]) || 1, ends = bench.shown(m) ?? [0, L]; for (const [k, t] of ends.entries()) { const o = i * 8 + k * 3; out[o + (a + 1) % 3] = m.a[0] + (m.b[0] - m.a[0]) * t / L; out[o + (a + 2) % 3] = m.a[1] + (m.b[1] - m.a[1]) * t / L; out[o + a] = (z[0] + z[1]) / 2 } out[i * 8 + 6] = m.w; out[i * 8 + 7] = z[1] - z[0] }
     return out
   }
   private woven(arms: Arm[], z: [number, number], bench: Bench): Idea {
@@ -754,11 +766,13 @@ export class Analysis {
     let out: Seen | null = null, going: Promise<unknown> = Promise.resolve(); const soon = () => { const t = lean; if (!t || t.peak > pass || (out && t.grams > out.grams * 0.9)) return; out = t; going = going.then(() => give(t, 'lean')) }
     // Arms across the whole part, found by trying hundreds of drawings. Every height is searched from two different starts, then the best ones are worked on further.
     const arms = new Map<Seen, { level: number; arms: Arm[] }>(), heights = this.job.room === 'same' ? [] : this.levels().filter(l => this.usable(l)).slice(-3)
-    const weave = async (q: Weave) => { onTry('web', null); let last: Seen | null = null; for (const w of await ask.weave(q)) { const t: Seen = { ...w.score, d: [{ key: `web${JSON.stringify(w.arms)}${q.level}`, size: 1, idea: w.idea }], id: 'web' }; seen.push(t); arms.set(t, { level: q.level, arms: w.arms }); onTry('web', t); last = t } return last }
+    // After the first look, one that holds goes on the part right away, while the rest is still being compared.
+    let polish = false
+    const weave = async (q: Weave) => { onTry('web', null); let last: Seen | null = null; for (const w of await ask.weave(q)) { const t: Seen = { ...w.score, d: [{ key: `web${JSON.stringify(w.arms)}${q.level}`, size: 1, idea: w.idea }], id: 'web' }; seen.push(t); arms.set(t, { level: q.level, arms: w.arms }); onTry('web', t); last = t; if (polish && t.peak <= pass) { lean = leaner(lean, t, pass, this.result.grams); soon() } } return last }
     const front = (goal: number, n: number) => { const out: Seen[] = [], left = [...arms.keys()]; while (out.length < n && left.length) { const t = left.reduce((a, b) => leaner(a, b, goal, this.result.grams)!); out.push(t); const own = JSON.stringify(arms.get(t)!.arms.length) + arms.get(t)!.level; for (let i = left.length - 1; i >= 0; i--) { const o = arms.get(left[i])!; if (left[i] === t || (JSON.stringify(o.arms.length) + o.level === own && Math.abs(left[i].grams - t.grams) < t.grams * 0.15)) left.splice(i, 1) } } return out }
     if (heights.length) {
       await Promise.all(heights.flatMap(level => [1, 2, 3].map(seed => weave({ level, seed, aim, rounds: 1 }))))
-      lean = front(pass, 1)[0] ?? null; soon(); lean = null
+      lean = front(pass, 1)[0] ?? null; soon(); lean = null; polish = true
       // The fixes most people would try first, to compare with.
       const plain = Promise.all(this.kinds([]).filter(f => f.id !== 'grow' && f.id !== 'pad').map(async f => { let best: Seen | null = null; for (const size of f.id === 'thicken' || f.id === 'pad' ? [f.hi, f.hi / 2] : [f.hi]) best = leaner(best, await test([{ key: f.key, size, on: [] }], f.id), aim, this.result.grams); if (best) obvious.set(f.id, leaner(obvious.get(f.id) ?? null, best, aim, this.result.grams)!) }))
       await Promise.all(front(pass, 5).map((t, i) => weave({ level: arms.get(t)!.level, seed: 3 + i, aim, start: arms.get(t)!.arms, peak: t.peak, rounds: 2 })))

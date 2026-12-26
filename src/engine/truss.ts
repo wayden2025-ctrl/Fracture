@@ -78,7 +78,7 @@ export function reach(nx: number, ny: number, shut: ArrayLike<number>): Uint8Arr
 /** Whatever rests on the part needs this much room to get there, mm. */
 const SLIP = 1.6
 export class Bench {
-  readonly plain: number; tries = 0
+  readonly plain: number; tries = 0; /** how many of those the page has heard about */ told = 0
   /** squares right beside a held or pushed side that can be reached from outside, and everything within reach of the part itself */
   private seat: number[] = []; private tight: Uint8Array
   private m = 0; private sum: Float32Array
@@ -208,9 +208,10 @@ export class Bench {
     const open = reach(g.nx, g.ny, shut); let n = 0; for (const c of this.seat) n += open[c]; return n < this.seat.length * 0.8
   }
   /** Moves arms around, makes them wider or thinner, adds some and drops the useless ones, for as long as that saves plastic. aim: the share of the limit to reach. calm: below 1 it stays close to where it started. */
-  tune(start: Arm[], aim: number, whole: number, tries: number, seed = 1, calm = 1, most = 4): Draft | null {
+  tune(start: Arm[], aim: number, whole: number, tries: number, seed = 1, calm = 1, most = 4, tell?: (d: Draft) => void): Draft | null {
     const roll = dice(seed), cost = (q: Draft) => q.add / whole + 0.004 * q.arms.length + (q.peak > aim ? 1.2 * (q.peak / aim - 1) : 0); let now = this.try(start) ?? this.try([])!, best = now; const any = () => this.ends[Math.floor(roll() * this.ends.length)], wide = Math.max(8, this.g.nx * this.g.d * 0.9)
     for (let i = 0; i < tries; i++) {
+      if (tell && i % 20 === 0) tell(now)
       const left = (1 - i / tries) * calm, size = 0.6 + 9 * left ** 2, arms = now.arms.map(m => ({ ...m, a: [...m.a] as P, b: [...m.b] as P })), n = Math.floor(roll() * arms.length), m = arms[n], what = arms.length ? roll() : 0.15, push = (p: P) => { const k = size * (0.15 + roll()), t = roll() * Math.PI * 2; p[0] += Math.cos(t) * k; p[1] += Math.sin(t) * k }
       if (what < 0.08) arms.splice(n, 1)
       else if (what < 0.22) { if (arms.length >= most) arms.splice(n, 1); const p = any(), q = any(), l = gap(p, q); if (l < 5 || l > wide) continue; arms.push({ a: [...p], b: [...q], w: this.thin * (1 + roll() * 1.5) }) }

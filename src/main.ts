@@ -1,6 +1,5 @@
 import { Opening } from './opening'
-import { Assistant } from './assistant'
-import { GOAL, LINE, type Ask, type Case, type Fields, type Fix, type Job, type Kind, type Result, type Score, type Space, type Spot, type Why } from './engine/analyze'
+import { GOAL, LINE, type Case, type Fields, type Fix, type Job, type Result, type Score, type Space, type Spot, type Why } from './engine/analyze'
 import { holes, offAxis } from './engine/holes'
 import { materialOf, materials } from './engine/materials'
 import { expand, face, facePoints, lyingOn, toStl } from './engine/mesh'
@@ -13,6 +12,7 @@ import type { Reading } from './engine/ready'
 import { describeFaces, type Face } from './faces'
 import { fusion } from './fusion'
 import { icons } from './icons'
+import { drawPics } from './pics'
 import type { Marker } from './markers'
 import { supports, type Laid } from './engine/lay'
 import { wayName, ways, type Way } from './engine/ways'
@@ -20,11 +20,10 @@ import { drawLaid } from './laid'
 import { Backdrop, type Mood } from './backdrop'
 import { calm, mises, rampColor, STEPS, Viewer, type Mode } from './viewer'
 import type { Reply, Request } from './worker'
-import { Coach, type Spot as Place } from './coach'
-import type SPOTS from '../server/spots.json'
 import type { Snap, SnapJob } from './engine/snap'
 import type { Use } from './uses'
 
+drawPics()
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E
 const all = (q: string) => [...document.querySelectorAll<HTMLElement>(q)]
 const v = new Viewer($<HTMLCanvasElement>('view'))
@@ -45,7 +44,6 @@ let restart = 0, dirty = false
 /** The part is strong enough, and the person asked for more anyway. */
 let sought = false
 const answers = new Map<number, (f: Fix | null) => void>()
-let finished: { yes: () => void; no: (e: Error) => void }[] = []
 const fresh = (): Push => ({ name: `Load ${loads.length + 1}`, faces: new Set(), kg: 1, dir: '0,0,-1' })
 const shown = (): Case => result!.cases[si], kgOf = () => loads[si].kg
 
@@ -108,8 +106,7 @@ function stop() {
   worker?.terminate(); worker = null; running = false; restart = 0; busy(false); progress(null)
   for (const f of answers.values()) f(null)
   answers.clear()
-  for (const f of finished) f.no(new Error('The study was changed before it finished.'))
-  finished = []; hunt(false)
+  hunt(false)
 }
 
 /** Any change to the setup makes old results wrong, so go back to the plain part. */
@@ -132,7 +129,6 @@ function marks() {
   arrows()
 }
 
-const ROOMS: [Space, string][] = [['box', 'same_size'], ['open', 'can_grow'], ['same', 'same_shape']]
 /** Say where new plastic may go. */
 function spaces() {
   for (const b of $('rooms').children as unknown as HTMLElement[]) b.setAttribute('aria-pressed', String(b.dataset.room === room))
@@ -241,8 +237,8 @@ function again() {
   if (!result || !worker) return run()
   dirty = false; if (chosen) choose(null)
   for (const f of answers.values()) f(null)
-  answers.clear(); hunt(false); v.ghost(null); v.web(null); fixes = []; refused = []; firstLines = null; light = 'no'; trying = ''; for (const k of cracks.keys()) if (k.split('|')[1]) cracks.delete(k)
-  choices(); $('noFix').hidden = $('again').hidden = true; restart = ++count; running = settled = auto = true; busy(true); view('results'); spaces(); hunting(); $('huntText').textContent = 'Same part, with the space you need kept empty.'; say('Looking for a fix that fits.')
+  answers.clear(); v.ghost(null); v.web(null); fixes = []; refused = []; firstLines = null; light = 'no'; trying = ''; for (const k of cracks.keys()) if (k.split('|')[1]) cracks.delete(k)
+  choices(); $('noFix').hidden = $('again').hidden = true; restart = ++count; running = settled = auto = true; busy(true); view('results'); spaces(); hunt(true); why = 'Same part, with the space you need kept empty.'; hunting(); say('Looking for a fix that fits.')
   if (spot) v.lookAt(spot.at, spot.normal); ask({ type: 'space', id: restart, space: space() })
 }
 /** One tap when a fix is in the way: its place stays empty from now on. */
@@ -261,7 +257,7 @@ function run() {
   const gap = missing()
   if (gap) { go(gap.at); hint(gap.text, true); return trouble({ title: gap.at === 'weight' ? 'That weight does not work' : 'One step is missing', text: gap.text, todo: '' }, false) }
   if (result) changed()
-  stop(); reset(); si = 0; running = true; auto = true; go('solving'); busy(true)
+  stop(); reset(); si = 0; running = true; auto = true; go('solving'); busy(true); hunt(true)
   const p = print(), center = middle(loads[0].faces)
   v.setForceCenter(center)
   const job: Job = {
@@ -273,7 +269,7 @@ function run() {
   step('Building the mesh', 0.05)
   worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
   let since = 0, turn = 0, last = 0
-  const fail = (text: string) => { const wait = finished; finished = []; stop(); reset(); redraw(undefined, true); marks(); go('use'); for (const f of wait) f.no(new Error(text)); say('The test stopped.', true); trouble(whyNot(text), !/not joined|hold|not touching/.test(text)) }
+  const fail = (text: string) => { stop(); reset(); redraw(undefined, true); marks(); go('use'); say('The test stopped.', true); trouble(whyNot(text), !/not joined|hold|not touching/.test(text)) }
   worker.onerror = () => fail('The solver could not start in this browser.')
   worker.onmessage = (e: MessageEvent<Reply>) => {
     const m = e.data
@@ -286,18 +282,19 @@ function run() {
        setTimeout(() => { if (worker === w) show(m.result) }, calm ? 0 : Math.max(0, 1500 - (performance.now() - since))) }
     else if (m.type === 'trying') { if (m.score) seek(m.score, m.count, m.normals); else trying = 'Trying shapes…' }
     else if (m.type === 'refused') { refused = m.list; if (chosen) options() }
-    else if (m.type === 'look') { const first = !compared; compared += m.pairs; if (first) firstLines = m.lines; if (result && !chosen) { v.web(m.lines); if (first && settled) comparing() } if (settled) hunting() }
-    else if (m.type === 'fix') { if (m.fix.pick === 'lean') { v.ghost(null); v.web(null) } add(m.fix, `${m.fix.pick ?? ''}${m.fix.id}`, m.fix.id === 'full' ? joined(m.fix) : NAMES[m.fix.pieces[0]?.bars?.length === 1 ? 'wall' : m.fix.id]); strengthen(); if (chosen) options() }
+    else if (m.type === 'look') { const first = !compared; compared += m.pairs; if (first) firstLines = m.lines; if (result && !chosen) { v.web(m.lines); if (first && settled) comparing() } }
+    else if (m.type === 'sketch') sketched(m)
+    else if (m.type === 'saved') saved = m.tries
+    else if (m.type === 'fix') { if (m.fix.pick === 'lean') { v.ghost(null); v.web(null); v.sketch(null) } add(m.fix, `${m.fix.pick ?? ''}${m.fix.id}`, m.fix.id === 'full' ? joined(m.fix) : NAMES[m.fix.pieces[0]?.bars?.length === 1 ? 'wall' : m.fix.id]); strengthen(); if (chosen) options() }
     else if (m.type === 'round') { trying = `Removing plastic, round ${m.i} of ${m.of}…`; options() }
     else if (m.type === 'changed') { answers.get(m.id)?.(m.fix); answers.delete(m.id) }
     else if (m.type === 'done') { const n = m.tries ?? solved; $('pickedFrom').hidden = n < 2; $('pickedFrom').textContent = `Picked from ${n} designs, each one solved in full.`
       const end = () => {
         if (!result || !settled) { if (running) setTimeout(end, 100); return }
-        running = false; busy(false); trying = ''; hunt(false); v.ghost(null); v.web(null); strengthen(); if (chosen) options(); $('noFix').hidden = fixes.length > 0 || (result.peak <= GOAL && !sought); roomier()
+        running = false; busy(false); trying = ''; v.ghost(null); v.web(null); strengthen(); made(); if (chosen) options(); $('noFix').hidden = fixes.length > 0 || (result.peak <= GOAL && !sought); roomier()
         $('noFix').textContent = room === 'same' ? 'More walls did not help enough. Try a stronger plastic or another way to print it.' : clear.size || taken.length || room === 'box' ? 'Nothing that fits in the free space helped by 10% or more.' : 'No added plastic helped by 10% or more. Try a stronger plastic or another way to print it.'
         say(!chosen && result.peak <= GOAL ? 'Done. It is already strong enough.' : chosen ? `Done. It now holds about ${num(kgOf() / chosen.cases[si].peak)} kg.` : fixes.length ? `Done. ${fixes.length} stronger version${fixes.length > 1 ? 's' : ''} ready.` : 'Done. No fix was found.')
-        options(); for (const f of finished) f.yes()
-        finished = []
+        options()
       }
       end()
     }
@@ -364,26 +361,81 @@ function lookAtLines(l: Float32Array) {
 const pickBest = () => fixes.find(f => f.pick === 'lean') ?? (running ? null : fixes.find(f => !f.whole) ?? null)
 
 let bestTry: Score | null = null, lastShape = 0
+/** How many drawings of trusses, and how many other braces, were compared, and how many shapes were solved in full. */
+let compared = 0, solved = 0
+/** The helper whose drawings are on the part, and when it last drew. */
+let lead = { who: -2, since: 0, last: 0 }, turnedTo = false
+/** Show the arms one helper is trying, for a few seconds at a time. All drawings are counted. */
+function sketched(m: Extract<Reply, { type: 'sketch' }>) {
+  compared += m.tries; const t = performance.now()
+  if (m.who !== lead.who && t - lead.since > 2600 || t - lead.last > 700) lead = { who: m.who, since: t, last: t }
+  if (m.who !== lead.who) return
+  lead.last = t
+  // A shape that was just solved stays a moment before the next drawings cover it.
+  if (chosen || !settled || breaking || v.opening || !m.bars.length || t - lastShape < 1500) return
+  if (!turnedTo) { turnedTo = true; if (auto) faceDrawing() }
+  v.ghost(null); v.sketch(m.bars, axis())
+}
+/** Look at the drawings from the front, a little from the side. */
+function faceDrawing() {
+  const x = axis(), lie = up(), flat = (z: number, t: number) => { const c = Math.sqrt(1 - z * z); return [Math.cos(t) * c, Math.sin(t) * c, z] }, { min, max } = bounds(part.p)
+  const from = x === 2 ? flat(0.8, -1.3) : [0, Math.PI].map(back => flat(0.26, (x === 1 ? -Math.PI / 2 : 0) + back + 0.42)).reduce((a, b) => b[x] * lie > a[x] * lie ? b : a)
+  v.lookFrom(min.map((a, i) => (a + max[i]) / 2), from)
+}
 /** While the search runs, show each shape it tries on the part, and the best one so far. */
 function seek(q: Score, n: number, normals?: Float32Array) {
   if (!result) return
   const reach = (s: Score) => s.peak <= GOAL, better = !bestTry || (reach(q) !== reach(bestTry) ? reach(q) : reach(q) ? q.grams < bestTry.grams : q.peak < bestTry.peak)
   if (better) bestTry = q
-  solved = n; hunting()
-  const dot = document.createElement('i'); dot.style.setProperty('--x', String(Math.min(1, q.peak / Math.max(1, result.peak)))); dot.className = reach(q) ? 'ok' : ''; $('huntDots').append(dot)
-  // On the first screen, only a better shape is shown, and long enough to see it.
-  if (!chosen && settled && !breaking && (!v.opening || (better && performance.now() - lastShape > 900))) { lastShape = performance.now(); v.ghost(q.added.length ? q.added : null, normals) }
+  solved = n
+  // Only a better shape takes the place of moving drawings, and long enough to see it.
+  if (!chosen && settled && !breaking && (better ? performance.now() - lastShape > 900 : !v.opening && performance.now() - lead.last > 900)) { lastShape = performance.now(); v.sketch(null); v.ghost(q.added.length ? q.added : null, normals) }
 }
-/** How many ways to brace the part were compared, and how many shapes were solved in full. */
-let compared = 0, solved = 0
 /** Simple fixes at the crack that cannot be used on this part. */
 let refused: { id: Fix['id']; why: Why }[] = []
-function hunting() {
-  hunt(true); const a = compared ? `${compared.toLocaleString('en')} ways to brace it compared. ` : ''
-  $('huntText').textContent = a + (bestTry ? `${solved} shape${solved > 1 ? 's' : ''} solved in full. Best light one so far holds ${num(worstKg() / bestTry.peak)} kg with ${num(bestTry.grams)} g more plastic.` : 'Solving the best ones in full.')
-}
 const worstKg = () => loads[result!.worst].kg
-function hunt(on: boolean) { $('hunt').hidden = !on; if (!on) { bestTry = null; compared = solved = 0; $('huntDots').replaceChildren() } }
+let making: ReturnType<typeof setInterval> | undefined, leaving: ReturnType<typeof setTimeout> | undefined, counted = 0, why = '', saved = 0
+/** How much of the bottom of the 3D view is covered, so no label hides there. */
+let below = 0
+/** The panel over the 3D view that says what the computer is doing. Every number in it is real. */
+function hunt(on: boolean) {
+  clearInterval(making); clearTimeout(leaving); making = leaving = undefined
+  const box = $('hunt'); box.classList.remove('leaving', 'good'); box.hidden = !on; $('huntSteps').hidden = false; bestTry = null; compared = solved = counted = 0; lead = { who: -2, since: 0, last: 0 }; turnedTo = false; why = ''; saved = 0; v.sketch(null)
+  if (on) { making = setInterval(hunting, 120); hunting() }
+  clearRoom()
+}
+/** Move the part up so the panel never covers it. On the first screen there is no panel, so this waits until someone goes in. */
+function clearRoom() { const box = $('hunt'), h = v.opening || box.hidden ? 0 : box.offsetHeight; v.roomBelow(h ? h + 10 : 0); below = h ? h + parseFloat(getComputedStyle(box).bottom) + 76 : 0 }
+const put2 = (id: string, t: string) => { if ($(id).textContent !== t) $(id).textContent = t }
+function gauge(now: number | null) {
+  const was = worstKg() / result!.peak, need = worstKg(), top = Math.max(need / GOAL, was, now ?? 0) * 1.06, k = (id: string, x: number) => $(id).style.setProperty('--k', String(Math.min(1, x / top)))
+  $('climb').hidden = false; $('climb').classList.toggle('holds', result!.peak < 1); k('climbWas', Math.min(was, now ?? was)); k('climbBest', now ?? was); k('climbNeed', need)
+  put2('climbA', `${result!.peak >= 1 ? 'Breaks' : 'Holds up to'} ${result!.peak >= 1 ? 'at ' : ''}${num(was)} kg now. You need ${num(need)} kg.`); put2('climbB', now ? `Best so far: ${num(now)} kg` : '')
+}
+function hunting() {
+  if (!below && !v.opening) clearRoom()
+  const steps = [...$('huntSteps').children], at = (n: number) => steps.forEach((s, i) => { s.classList.toggle('done', i < n); s.classList.toggle('on', i === n) }), drawing = performance.now() - lead.last < 1500
+  if (!result) {
+    put2('huntTitle', 'Finding the weak spot'); put2('huntText', $('solving').textContent ?? ''); put2('huntCount', cubes ? cubes.toLocaleString('en') : ''); put2('huntWhat', cubes ? 'small cubes' : ''); $('climb').hidden = true; return at(0)
+  }
+  counted += (compared - counted) * 0.22; const n = saved || (compared - counted < 1 ? compared : Math.floor(counted))
+  put2('huntTitle', 'Making your part stronger'); put2('huntCount', n ? n.toLocaleString('en') : solved ? String(solved) : ''); put2('huntWhat', saved ? 'designs tested in full' : n ? 'designs tried' : solved ? 'designs tested' : '')
+  const best = chosen && !chosen.whole ? chosen : bestTry, holds = best && worstKg() / best.peak
+  put2('huntText', best && best.peak <= GOAL ? `This one holds ${num(holds!)} kg for ${num(best.grams)} g more. ${saved ? 'Testing the others.' : 'Looking for lighter.'}` : best && best.peak < 1 && result.peak >= 1 ? 'It holds your weight. Now aiming for double, to be safe.' : drawing ? 'Moving trusses around your part to find where they help most.' : compared && !solved ? 'Testing the best one in full 3D.' : solved ? `${solved} design${solved > 1 ? 's' : ''} tested in full 3D so far.`  : why || saved ? why || 'This example was searched ahead of time. Testing the best ones.' : 'Looking for the best places to add plastic.')
+  gauge(best && holds! > worstKg() / result.peak ? holds : null); at(!saved && (drawing || (!solved && !compared)) ? 1 : 2)
+}
+/** Say how it ended, then make room for the part. */
+function made() {
+  clearInterval(making); making = undefined; v.sketch(null); const f = chosen && !chosen.whole ? chosen : pickBest(), box = $('hunt'); if (box.hidden) return
+  if (!result) return hunt(false)
+  const leave = () => { leaving = setTimeout(() => { box.classList.add('leaving'); leaving = setTimeout(() => hunt(false), calm ? 0 : 460) }, 6500) }, end = (title: string, text: string, good: boolean) => { put2('huntTitle', title); put2('huntText', text); box.classList.toggle('good', good); $('huntSteps').hidden = good; for (const s of $('huntSteps').children) { s.classList.toggle('done', !good || s === $('huntSteps').children[0]); s.classList.remove('on') } leave() }
+  if (!f && result.peak <= GOAL && !sought) { gauge(null); put2('huntCount', ''); put2('huntWhat', ''); return end('It is already strong enough', `It holds ${num(worstKg() / result.peak)} kg, at least double what you need.`, true) }
+  if (!f) { const best = Math.min(...result.cases[si].layerPeaks), way = best < result.cases[si].peak * 0.9; if (compared) put2('huntCount', compared.toLocaleString('en')); gauge(null); return end('Plastic alone is not enough', way ? 'Printing it another way helps more.' : room === 'open' ? 'Try a stronger plastic or more walls.' : 'Try a stronger plastic, or let the part grow.', false) }
+  const all = saved || compared; box.classList.add('good'); put2('huntTitle', chosen ? 'Your part is stronger now' : 'A stronger version is ready'); put2('huntText', `It broke at ${num(worstKg() / result.peak)} kg. Now it holds ${num(worstKg() / f.peak)} kg with ${num(f.grams)} g more plastic.`); if (all) put2('huntCount', all.toLocaleString('en'))
+  if (result.peak < 1) put2('huntText', `It held ${num(worstKg() / result.peak)} kg. Now it holds ${num(worstKg() / f.peak)} kg with ${num(f.grams)} g more plastic.`)
+  gauge(worstKg() / f.peak); put2('climbA', `${result.peak >= 1 ? 'Broke' : 'Held up'} ${result.peak >= 1 ? 'at' : 'to'} ${num(worstKg() / result.peak)} kg before. You need ${num(worstKg())} kg.`); put2('climbB', `Now holds ${num(worstKg() / f.peak)} kg`); for (const s of $('huntSteps').children) { s.classList.add('done'); s.classList.remove('on') }
+  leave()
+}
 
 function add(f: Fix, key: string, label: string): Change {
   const c = { ...f, key, label }, old = fixes.findIndex(q => q.key === key || (!!f.pick && q.pick === f.pick))
@@ -394,7 +446,7 @@ function add(f: Fix, key: string, label: string): Change {
 }
 
 /** Ask the solver for one more version. It keeps the solved part in memory. */
-function extra(m: { type: 'change'; kind: Kind; ask: Ask } | { type: 'lighter' }): Promise<Fix | null> {
+function extra(m: { type: 'lighter' }): Promise<Fix | null> {
   const id = ++count
   return new Promise(done => { answers.set(id, done); ask({ ...m, id }) })
 }
@@ -639,7 +691,7 @@ async function breakFirst(r: Result) {
   if (!q || !v.opening) return on()
   v.snap(q, direction(loads[load]), middle(loads[load].faces), () => v.animate(1.1, () => {}, () => { if (here()) v.mend(false, on) }))
 }
-for (const b of all('[data-snap]')) { b.insertAdjacentHTML('afterbegin', icons.snap); b.onclick = () => void breakIt() }
+for (const b of all('[data-snap]')) { b.onclick = () => void breakIt() }
 
 // ---- Before and after: one picture, with a divider to drag.
 let dragging = false
@@ -659,7 +711,7 @@ function compare(on: boolean) {
   $('labels').hidden = on; $('tag').hidden = on || !result; $('compare2').setAttribute('aria-pressed', String(on)); document.body.classList.toggle('comparing', on); $('sides').hidden = !on
   if (on) { setLoad(current); if (calm) divide(0.5); else v.animate(1.1, k => { if (v.compare && !dragging) divide(1 - 0.5 * (k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2)) }) }
 }
-/** The same steps without page code, for the report and the assistant. Each line of a truss gets a line of its own. */
+/** The same steps without page code, for the report. Each line of a truss gets a line of its own. */
 function plainSteps(f: Change) {
   return stepsFor(f).map(t => { const o = document.createElement('div'); o.innerHTML = t; const at = [...o.querySelectorAll('th')].map(h => h.textContent!.replace(/^(From|To) /, '')); for (const w of o.querySelectorAll('table')) w.replaceWith([...w.querySelectorAll('tbody tr')].map(q => { const [from, to, wide] = [...q.children].map(c => c.textContent); return `\nFrom ${at[0]} = ${from} to ${to}, ${wide} wide` }).join('')); return o.textContent! })
 }
@@ -734,6 +786,7 @@ function count2(done = false) {
 }
 const grams = (g: number) => `${g < 0 ? '−' : ''}${num(Math.abs(g))} g`
 function choose(f: Change | null, quiet = false) {
+  if (f) v.sketch(null)
   if (f === chosen) return
   if (breaking) whole2(true)
   stand()
@@ -857,7 +910,7 @@ async function useSample(s: Sample) {
   if (v.opening) opening.leave()
   source = null; await bring(s.name, 'mesh', s.make().slice().buffer as ArrayBuffer, () => setUp(s)); autoRun(700)()
 }
-const autoRun = (wait: number) => { let mine: Part; return () => { mine = part; setTimeout(() => { if (part === mine && !running && !result && now === 'weight' && !coach.on) run() }, calm ? 0 : wait) } }
+const autoRun = (wait: number) => { let mine: Part; return () => { mine = part; setTimeout(() => { if (part === mine && !running && !result && now === 'weight') run() }, calm ? 0 : wait) } }
 function setUp(s: Sample) {
   const { topo, fine } = part, p = fine.positions, h: number[] = [], q: number[] = []
   // Choose on the fine triangles, so a load covers its area evenly.
@@ -893,8 +946,8 @@ for (const id of ['kg', 'dir', 'loadName']) $(id).addEventListener('change', () 
 })
 /** Weight slider: small steps for keys, big steps for people. */
 const toKg = (x: number) => { const k = 0.1 * 10 ** (x / 1000 * 3.3); return k < 1 ? Math.round(k * 20) / 20 : k < 10 ? Math.round(k * 2) / 2 : k < 50 ? Math.round(k) : Math.round(k / 5) * 5 }
-const THINGS: [string, number][] = [['Phone', 0.2], ['Water bottle', 1], ['Laptop', 2], ['School bag', 6], ['Bike', 12], ['Adult', 75]]
-$('things').innerHTML = THINGS.map(([n, k]) => `<button data-kg="${k}">${n}<span>${k} kg</span></button>`).join('')
+const THINGS: [string, number][] = [['Phone', 0.2], ['Bottle', 1], ['Laptop', 2], ['Backpack', 6], ['Bike', 12], ['Adult', 75]]
+$('things').innerHTML = THINGS.map(([n, k]) => `<button data-kg="${k}" data-pic="${n}">${n}<span>${k} kg</span></button>`).join('')
 function showKg(k: number) { field('kgSlide').value = String(Math.log10(Math.max(0.1, k) / 0.1) / 3.3 * 1000); for (const b of all('[data-kg]')) b.setAttribute('aria-pressed', String(Number(b.dataset.kg) === k)) }
 const setKg = (k: number) => { loads[li].kg = k; fill(); if (result || running) changed(); else marks() }
 $('kgSlide').addEventListener('input', () => setKg(toKg(Number(field('kgSlide').value))))
@@ -930,7 +983,7 @@ function picks(w: 'held' | 'force' | 'clear') {
   const box = $({ held: 'heldPicks', force: 'pushPicks', clear: 'clearPicks' }[w]), order = w === 'held' ? ['Holes', 'Back', 'Bottom', 'Top', 'Left side', 'Right side', 'Front'] : ['Top', 'Holes', 'Front', 'Bottom', 'Back', 'Left side', 'Right side']
   const list = sides().filter(s => w !== 'force' || !s.tris.every(t => held.has(t))).sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name)).slice(0, 4)
   box.replaceChildren(...list.map(s => {
-    const b = document.createElement('button'); b.textContent = s.name
+    const b = document.createElement('button'); b.textContent = s.name; b.dataset.pic = s.name
     b.onpointerenter = () => { hover = new Set(s.tris); marks() }; b.onpointerleave = () => { hover = new Set(); marks() }
     b.onclick = () => { if (w === 'clear') { const off = s.tris.every(t => clear.has(t)); for (const t of s.tris) if (off) clear.delete(t); else clear.add(t); hover = new Set(); dirty = true; return marks() }
       const mine = w === 'held' ? held : loads[li].faces; mine.clear(); for (const t of s.tris) { mine.add(t); if (w === 'held') for (const l of loads) l.faces.delete(t); else held.delete(t) } hover = new Set(); part.use = undefined; changed(); view(w) }
@@ -947,7 +1000,7 @@ $('tBend').onclick = () => { v.bend = !v.bend; legend(); if (v.bend) v.load.v +=
 $('tReport').onclick = pdf
 $('solve2').onclick = run
 $('save2').onclick = save
-$('againGo').onclick = () => { const best = pickBest(); if (best) { choose(best); return view('change') } sought = true; again(); $('huntText').textContent = 'It is already strong enough. This finds the best way to go further.'; say('Looking for an even stronger shape.') }
+$('againGo').onclick = () => { const best = pickBest(); if (best) { choose(best); return view('change') } sought = true; again(); why = 'It is already strong enough. This finds the best way to go further.'; hunting(); say('Looking for an even stronger shape.') }
 $('slimGo').onclick = async () => {
   const b = field('slimGo'); auto = false; b.disabled = true; b.textContent = 'Removing plastic…'
   const c = await lighter(); b.disabled = false; b.textContent = c ? 'Use less plastic' : 'Nothing worth removing'; if (!c) b.disabled = true
@@ -1019,7 +1072,7 @@ v.onFrame = () => {
   const labels = $('labels'); labels.style.visibility = v.busy || v.tilted ? 'hidden' : ''; if (!labels.hidden) for (const [i, p] of v.markers.labels.entries()) { const q = v.project([p.x, p.y, p.z]), d = labels.children[i] as HTMLElement | undefined; if (!d) continue
     // Keep the whole label in view, and below the color scale.
     const w = d.firstElementChild!.clientWidth + 14, W = stage.clientWidth, x = d.classList.contains('held') ? Math.min(W, Math.max(w + 8, q.x)) : Math.max(0, Math.min(W - w - 6, q.x)), low = $('legend').hidden || (d.classList.contains('held') ? x - w : x) > 150 ? 56 : $('legend').offsetHeight + 70
-    d.style.transform = `translate(${x}px, ${Math.max(low, Math.min(stage.clientHeight - 60, q.y))}px)` }
+    d.style.transform = `translate(${x}px, ${Math.max(low, Math.min(stage.clientHeight - Math.max(60, below), q.y))}px)` }
   const tag = $('tag'); tag.style.visibility = v.tilted ? 'hidden' : ''; if (tag.hidden || !spot || !result) return
   const q = v.project(spot.at, [0, 1, 2].map(a => (chosen && !chosen.whole ? chosen.cases[si].fields : shown()).move[spotVertex + a]))
   tag.style.transform = `translate(${q.x}px, ${q.y}px)`; const box = tag.lastElementChild as HTMLElement, W = stage.clientWidth, over = q.x + 50 + box.offsetWidth > W
@@ -1028,188 +1081,15 @@ v.onFrame = () => {
   if (b.textContent !== one) b.textContent = one
   if (s.textContent !== two) s.textContent = two
 }
-// ---- Assistant: it uses the same steps a person would, and every number comes from the solver.
 const DIRS: Record<string, string> = { down: '0,0,-1', up: '0,0,1', '+x': '1,0,0', '-x': '-1,0,0', '+y': '0,1,0', '-y': '0,-1,0', into_face: 'in', away_from_face: 'out' }
-const facesOf = () => { if (!part.faces) { const d = describeFaces(part.p, part.topo); part.faces = d.faces; more = d.more } return part.faces }
-let more = 0
-const idsIn = (s: Set<number>) => facesOf().filter(f => { const t = expand(part.fine, f.tris); return t.length && t.filter(x => s.has(x)).length > t.length * 0.5 }).map(f => f.id)
-const trisOf = (ids: unknown) => { const out = new Set<number>(); for (const id of ids as number[]) { const f = facesOf()[id]; if (!f) throw new Error(`There is no face ${id}.`); for (const t of expand(part.fine, f.tris)) out.add(t) } return out }
-const r2 = (x: number) => Math.round(x * 100) / 100
-const tell = (f: Change) => ({ name: f.label, percent_of_limit: r2(f.peak * 100), breaks_near_kg: Object.fromEntries(loads.map((l, i) => [l.name, r2(l.kg / f.cases[i].peak)])), grams_added: r2(f.grams), ...(f.size ? { size_mm: r2(f.size) } : {}), ...(result && braced(f) ? { why_it_works: whyBrace(f) } : {}) })
-const summary = () => ({
-  percent_of_limit: r2(result!.peak * 100), weight_g: r2(result!.grams),
-  loads: loads.map((l, i) => ({ name: l.name, kg: l.kg, breaks_near_kg: r2(l.kg / result!.cases[i].peak), most_movement_mm: r2(result!.cases[i].biggestMove), weak_spots: result!.cases[i].spots.map(s => ({ at: s.at.map(r2), percent_of_limit: r2(s.use / result!.cases[i].spots[0].use * result!.cases[i].peak * 100), thickness_mm: r2(s.thickness), cause: s.cause === 'layers' ? 'layers pulling apart' : 'bending or pulling along the layers' })) })),
-  percent_of_limit_if_layers_stack_along: { x: r2(result!.layerPeaks[0] * 100), y: r2(result!.layerPeaks[1] * 100), z: r2(result!.layerPeaks[2] * 100) },
-  design_changes: fixes.map(tell),
-  simple_fixes_that_do_not_fit: refused.map(q => ({ fix: `${NAMES[q.id]} at the crack`, why: { screw: 'it would block a screw', clip: 'it would block an open clip', supports: 'it would need supports', room: 'it would take space the part needs' }[q.why] })),
-})
-function studyNow() {
-  const p = print(), dir = (d: string) => Object.keys(DIRS).find(k => DIRS[k] === d)
-  return JSON.stringify({ what_is_wrong: result && !running ? problem() : undefined, how_it_was_solved: result && chosen ? solution(chosen) : undefined, advanced_view: document.body.classList.contains('advanced'), screen: running ? 'testing' : { use: 'step 1, use', held: 'step 1, fixed side', force: 'step 1, push side', weight: 'step 2, weight', layers: 'print settings', clear: 'step 2, sides to keep clear', solving: 'testing', results: 'step 3, result', change: 'step 3, the fix' }[now], held_faces: idsIn(held), held_area_mm2: Math.round([...held].reduce((a, t) => a + part.area[t], 0)), loads: loads.map(l => ({ name: l.name, faces: idsIn(l.faces), area_mm2: Math.round([...l.faces].reduce((a, t) => a + part.area[t], 0)), kg: l.kg, direction: dir(l.dir) })), material: p.material.id, walls: p.count, infill_percent: p.infill, layers_stack_along: 'xyz'[axis()], new_plastic: ROOMS.find(q => q[0] === room)![1], keep_clear_faces: idsIn(clear), places_kept_free: taken.length, results: result ? { ...summary(), ...(running ? { note: 'still looking for fixes' } : {}) } : 'not solved yet', fix_on_part: chosen ? { ...tell(chosen), how_to_draw: stepsFor(chosen) } : 'none, the original is shown' })
-}
-const chat: Assistant = new Assistant({
-  about: () => `Size ${part.size.map(num).join(' x ')} mm (x, y, z).${part.notes.map(n => `\nWarning about the file: ${n.title}. ${n.text}`).join('')}\nFaces, largest first:\n${facesOf().map(f => f.text).join('\n')}${more ? `\n${more} smaller faces are not listed.` : ''}`,
-  state: () => studyNow(),
-  async run(name, input) {
-    if (name === 'guide') return guide(input.steps as { target: keyof typeof SPOTS; text: string }[])
-    if (name === 'use_site') return act(String(input.action), String(input.value ?? '').toLowerCase())
-    if (name === 'set_up') {
-      const list = input.loads as { name: string; faces: number[]; kg: number; direction: string }[]
-      if (!Array.isArray(list) || !list.length || list.length > 4) throw new Error('Give one to four loads.')
-      const h = trisOf(input.held_faces), next = list.map((l): Push => { if (!(l.kg > 0 && l.kg <= 5000)) throw new Error('kg must be above 0 and at most 5000.'); if (!DIRS[l.direction]) throw new Error('Unknown direction.'); return { name: String(l.name).slice(0, 24) || 'Load', faces: trisOf(l.faces), kg: l.kg, dir: DIRS[l.direction] } })
-      if (!h.size || next.some(l => !l.faces.size)) throw new Error('Held faces and every load need at least one face.')
-      if (next.some(l => [...l.faces].some(t => h.has(t)))) throw new Error('A face cannot be both held and pushed.')
-      const may = ROOMS.find(q => q[1] === input.new_plastic); if (!may) throw new Error('Give same_size, can_grow or same_shape for new_plastic.')
-      const keep = trisOf(input.keep_clear_faces); if (JSON.stringify([idsIn(h), next.map(l => idsIn(l.faces))]) !== JSON.stringify([idsIn(held), loads.map(l => idsIn(l.faces))])) taken = []
-      held = h; loads = next; clear = keep; room = may[0]; dirty = false; li = 0; fill()
-      field('material').value = materialOf(String(input.material)).id; field('walls').value = String(input.walls); field('infill').value = String(input.infill_percent); $<HTMLSelectElement>('layers').value = String(Math.max(0, 'xyz'.indexOf(String(input.layers_stack_along))))
-      const p = print(); field('walls').value = String(p.count); field('infill').value = String(p.infill)
-      changed(); view('weight'); line('step', `Set up: ${loads.map(l => `${l.name} ${num(l.kg)} kg`).join(', ')}. ${printText()}.`)
-      return 'Done. The held faces are green and the pushed faces are blue on the part. Not solved yet.'
-    }
-    if (name === 'solve') {
-      if (!result || running) {
-        const gap = missing(); if (gap) throw new Error(gap.text)
-        await new Promise<void>((yes, no) => { finished.push({ yes, no }); if (!running) { const keep = finished; finished = []; run(); finished = keep } })
-      }
-      line('step', `Solved: ${pct(result!.peak)} of limit.`)
-      return summary()
-    }
-    if (!result || running) throw new Error('Call solve first.')
-    if (name === 'make_lighter') { const c = await lighter(); if (c) line('step', `Lighter version: ${grams(c.grams)}, ${pct(c.peak)} of limit.`); return c ? tell(c) : 'No plastic could be removed while staying inside half of the limit.' }
-    if (name === 'test_change') {
-      const kind = ({ add_rib: 'rib', two_ribs: 'ribs', fill_corner: 'corner', thicken: 'thicken', cross_brace: 'wall', thicker_at_crack: 'pad', reinforce: 'grow', more_walls: 'walls' } as Record<string, Kind>)[String(input.kind)]
-      if (!kind) throw new Error('Unknown kind of change.')
-      const size = Number(input.size_mm) || undefined, maxGrams = Number(input.max_grams) || undefined, mine = result
-      trying = 'Testing a change…'
-      const f = await extra({ type: 'change', kind, ask: { size, maxGrams } }) ?? (kind === 'wall' ? await extra({ type: 'change', kind: 'strut', ask: { size, maxGrams } }) : null)
-      if (result !== mine) throw new Error('The study was changed before this finished.')
-      trying = ''
-      if (!f) return 'This change did not help, it would add more than a third of the part, or it would take space that must stay empty.'
-      const c = add(f, `extra${++count}`, `${{ rib: 'Rib', ribs: 'Two ribs', corner: 'Corner', thicken: 'Thicker wall', pad: 'Smooth pad at the crack', wall: 'Cross brace', strut: 'Angled strut', grow: 'Shaped layer', walls: 'Walls', web: 'Truss' }[f.id as Kind]}, ${kind === 'grow' ? `${num(f.grams)} g` : kind === 'walls' ? f.size : mm(f.size)}`)
-      choose(c); view('change'); lookAtFix(c); line('step', `${c.label}: ${pct(c.peak)} of limit.`)
-      return tell(c)
-    }
-    throw new Error('Unknown tool.')
-  },
-}, (who, text) => line(who, text), waiting2)
-/** What the assistant is busy with. While it waits for the person, they can still write. */
-function waiting2(text: string) { $('chatStatus').hidden = !text; $('chatStatus').textContent = chat.listen ? text : `${text}…`; $<HTMLButtonElement>('chatSend').disabled = !!text && !chat.listen }
-function line(who: 'you' | 'claude' | 'step' | 'bad', text: string) {
-  const p = document.createElement('p'); p.className = who; p.textContent = text.replace(/\*\*/g, ''); $('chat').append(p); $('ideas').hidden = true
-  $('chat').scrollTo({ top: $('chat').scrollHeight, behavior: calm ? 'auto' : 'smooth' })
-}
-
-// ---- Guides: point at the real buttons, one step at a time.
-const coach = new Coach(calm, $('stage'))
-const mark = (s: Set<number>) => `${s.size},${[...s].reduce((a, t) => (a * 31 + t) % 1e9, 7)}`
-let before: unknown
+const facesOf = () => part.faces ??= describeFaces(part.p, part.topo).faces
 const toResult = () => view(chosen ? 'change' : 'results'), toFix = () => { if (!chosen || chosen.whole) choose(pickBest()); view('change') }
-const newPart = () => { before = part }, isNew = () => part !== before
-const PLACES: Record<keyof typeof SPOTS, Place & { needs?: 'test' | 'fix'; /** true while the page is still showing what this step started */ showing?: () => boolean }> = {
-  open_file: { find: () => $('qOpen'), open: newPart, until: isNew },
-  examples: { find: () => $($('menu').hidden ? 'qSamples' : 'menu'), open: newPart, until: isNew },
-  uses: { find: () => $('uses'), open: () => view('use'), until: () => now !== 'use' },
-  fixed_side: { find: () => $('stage'), open: () => { view('held'); before = mark(held) }, until: () => held.size > 0 && mark(held) !== before },
-  push_side: { find: () => $('stage'), open: () => { view('force'); before = mark(loads[li].faces) }, until: () => loads[li].faces.size > 0 && mark(loads[li].faces) !== before },
-  push_direction: { find: () => $('ways'), open: () => view('force'), until: 'click' },
-  weight: { find: () => document.querySelector<HTMLElement>('.heavy'), open: () => view('weight'), until: 'change' },
-  plastic: { find: () => $('material'), open: () => view('layers'), until: 'change' },
-  walls: { find: () => $('walls'), open: () => view('layers'), until: 'change' },
-  infill: { find: () => $('infill'), open: () => view('layers'), until: 'change' },
-  printed_way: { find: () => $('layers'), open: () => view('layers'), until: 'change' },
-  test: { find: () => $('solve2'), open: () => { if (!running) view('weight') }, until: () => running },
-  watch_break: { find: () => $(chosen ? 'snap2' : 'snap1'), open: toResult, until: 'click', needs: 'test', showing: () => breaking && !v.still },
-  print_ways: { find: () => $('lies'), open: toResult, until: 'click', needs: 'test' },
-  load_slider: { find: () => $('load').parentElement, until: 'change', needs: 'test' },
-  color_scale: { find: () => $('legend'), needs: 'test' },
-  pick_fix: { find: () => $('choices'), open: toFix, until: 'click', needs: 'fix' },
-  before_after: { find: () => $('compare2'), open: toFix, until: 'click', needs: 'fix' },
-  download: { find: () => $('save2'), open: toFix, until: 'click', needs: 'fix' },
-  cad_steps: { find: () => $('cadFold'), open: toFix, until: 'click', needs: 'fix' },
-  view_cube: { find: () => $('cube'), until: 'click' },
-  space: { find: () => $('space'), open: () => view('weight'), until: 'click' },
-  keep_clear: { find: () => $('stage'), open: () => { view('clear'); before = mark(clear) }, until: () => mark(clear) !== before },
-  in_the_way: { find: () => $('fits'), open: toFix, until: 'click', needs: 'fix' },
-  advanced: { find: () => $('qMode'), until: 'click' },
-  report: { find: () => $('tReport'), open: toResult, until: 'click', needs: 'test' },
-}
-const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
-async function guide(steps: { target: keyof typeof SPOTS; text: string }[]) {
-  if (!Array.isArray(steps) || !steps.length || steps.length > 8 || steps.some(s => !PLACES[s.target])) throw new Error('Give one to eight steps with known targets.')
-  const out: { target: string; result: string }[] = []; let said = '', over = false
-  document.body.classList.add('guiding')
-  try {
-    for (const [i, s] of steps.entries()) {
-      const p = PLACES[s.target], ready = () => p.needs === 'test' ? !!result && settled : p.needs === 'fix' ? !!pickBest() || !!chosen : true
-      // A step about results starts the test if nobody has. A test that is still running gets time to finish.
-      if (p.needs && !result && !running && !missing()) run()
-      for (let still = 0; !ready() && still < 12; still = running || v.busy ? 0 : still + 1) { waiting2('Waiting for the test'); await pause(120) }
-      if (!ready()) { out.push({ target: s.target, result: p.needs === 'fix' ? 'not there: no fix was found, or nothing is tested yet' : 'not there: nothing is tested yet' }); continue }
-      chat.listen = t => { said = t; over = true; coach.stop() }; waiting2('Waiting for you')
-      const how = await coach.point(p, String(s.text), i + 1, steps.length); chat.listen = null
-      out.push({ target: s.target, result: how }); if (how === 'stopped') break
-      if (how === 'done' && p.showing) { waiting2('Watch'); for (let n = 0; n < 90 && p.showing(); n++) await pause(100) }
-    }
-  } finally { document.body.classList.remove('guiding'); chat.listen = null }
-  return { steps: out, ...(over ? { they_wrote_instead: said } : {}), study_now: JSON.parse(studyNow()) }
-}
 
-/** The controls that are not part of the study itself. */
-function act(what: string, value: string): string | Promise<string> {
-  const on = value !== 'off', need = () => { if (!result) throw new Error('Nothing is tested yet. Call solve first.') }, needFix = () => { need(); if (!chosen && !pickBest()) throw new Error(running ? 'Still looking for fixes. Call solve to wait for them.' : 'There is no fix for this part.') }
-  const lay = () => { const a = 'xyz'.indexOf(value); if (a < 0 || value.length !== 1) throw new Error('Give x, y or z.'); return a }
-  switch (what) {
-    case 'open_example': { const s = samples.find(s => s.id === value); if (!s) throw new Error(`Examples: ${samples.map(s => s.id).join(', ')}.`); coach.stop(); return useSample(s).then(() => `${s.name} is open: ${s.job}, ${s.kg} kg. It is set up and tests itself. Call solve to wait for the result.`) }
-    case 'watch_break': need(); toResult(); if (!breaking) void breakIt(); return `It is breaking on screen now, at about ${num(kgOf() / peak())} kg.`
-    case 'put_back': whole2(); return 'Put back together.'
-    case 'show_fix': {
-      need(); if (value === 'original') { auto = false; choose(null); view('results'); return 'The original part is shown.' }
-      needFix(); const pick = { lightest: 'lean', balanced: 'mid', strongest: 'strong' }[value], f = fixes.find(f => f.pick === pick); if (!f) throw new Error(`Found so far: ${CHOICES.filter(([p]) => fixes.some(f => f.pick === p)).map(c => c[1].toLowerCase()).join(', ') || 'none of these'}.${running ? ' Still testing more. Call solve to wait.' : ''}`)
-      auto = false; choose(f); view('change'); lookAtFix(f); return JSON.stringify({ ...tell(f), how_to_draw: plainSteps(f) })
-    }
-    case 'before_after': needFix(); if (on) toFix(); compare(on); return on ? 'Both versions are side by side, with a divider to drag.' : 'Back to one part.'
-    case 'colors': { need(); const m = { stress: 'stress', limit: 'limit', polarized: 'light' }[value]; if (!m) throw new Error('Give stress, limit or polarized.'); $<HTMLSelectElement>('colors').value = m; $('colors').dispatchEvent(new Event('change')); return 'Colors changed.' }
-    case 'bending': need(); if (v.bend !== on) $('tBend').click(); return on ? 'The bending is drawn much larger than it really is.' : 'Bending is off.'
-    case 'view': {
-      const d = { front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0], top: [0, 0, 1], bottom: [0, 0, -1] }[value]
-      if (d) v.viewFrom(d); else if (value === 'weak_spot' && spot) v.lookAt(spot.at, spot.normal); else if (value === 'whole') v.home(); else throw new Error('That view is not there.')
-      return 'The view turned.'
-    }
-    case 'show_print_way': case 'print_way': {
-      need(); const a = lay(), name = wayName(part.laid[a], part.size).toLowerCase(); toResult()
-      if (turned !== a) (what === 'show_print_way' || a !== axis()) && $('lies').querySelector<HTMLElement>(`[data-way="${a}"]`)!.click()
-      if (what === 'show_print_way') return `The part lies ${name} now, with lines for its layers.`
-      if (a === axis()) return `It is already set to print ${name}.`
-      $('turnsGo').click(); return `Printing it ${name} in 3D, then it gets tested again. Call solve to wait for the result.`
-    }
-    case 'in_the_way': { needFix(); toFix(); if (!chosen?.patch.length) throw new Error('No plastic was added, so nothing is in the way.'); blocked(); return 'That place stays empty now. The search runs again. Call solve to wait for the new fix.' }
-    case 'download_model': save(); return 'The STL was saved to their downloads.'
-    case 'download_report': need(); return pdf().then(() => 'The PDF report was saved to their downloads.')
-  }
-  throw new Error('Unknown action.')
-}
-
-/** The chat opens beside the part, so people can read and work at the same time. */
-function asking(on: boolean) {
-  if (on === !$('chatbox').hidden) return
-  const from = stage.getBoundingClientRect()
-  if (!on) coach.stop(); $('chatbox').hidden = !on; document.body.classList.toggle('asking', on)
-  if (!v.opening) { v.glideFrom(from); back.glide(from) }
-  $('qAsk').setAttribute('aria-pressed', String(on)); suggest(); if (on) $('chatText').focus({ preventScroll: true })
-}
-/** Things to ask that fit where the person is right now. */
-function suggest() {
-  const list = result ? ['Why does it break there?', 'Help me draw the fix in my CAD', 'Make it hold twice as much with little plastic'] : ['I am new. Show me how to test a part', 'It is screwed to a wall and holds a 4 kg bag', 'Help me open my own part']
-  $('ideas').querySelectorAll('button').forEach(b => b.remove()); $('ideas').append(...list.map(t => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = t; return b }))
-}
-function newChat() { chat.reset(); coach.stop(); $('chat').replaceChildren(); $('ideas').hidden = false; suggest() }
-const send = (text: string) => { if (text.trim() && (!chat.busy || chat.listen)) { $<HTMLTextAreaElement>('chatText').value = ''; void chat.say(text.trim()) } }
 /** Simple is where everyone starts. Advanced adds every tool at the top and a list of everything in this test. */
 let drawn = '', edgesOn = true
 const seen = new Set<string>(), advanced = () => document.body.classList.contains('advanced')
 function mode2(on: boolean) {
-  document.body.classList.toggle('advanced', on); $('qMode').textContent = on ? 'Simple' : 'Advanced'; $('qMode').setAttribute('aria-pressed', String(on))
+  document.body.classList.toggle('advanced', on); $('qMode').textContent = on ? 'Simple' : 'Advanced'; $('qMode').dataset.pic = on ? 'simple' : 'tools'; $('qMode').setAttribute('aria-pressed', String(on))
   for (const d of all('.props details') as unknown as HTMLDetailsElement[]) d.open = on
   tools(); say(on ? 'Every tool is at the top. Point at one to see what it does.' : 'Back to the simple view.')
 }
@@ -1267,13 +1147,6 @@ $('tree').onclick = e => {
   tools()
 }
 
-$('qAsk').onclick = () => asking(!!$('chatbox').hidden)
-$('chatClose').onclick = () => { asking(false); $('qAsk').focus() }
-$('chatNew').onclick = newChat
-$('chatForm').onsubmit = e => { e.preventDefault(); send($<HTMLTextAreaElement>('chatText').value) }
-$('chatText').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($<HTMLTextAreaElement>('chatText').value) } }
-$('ideas').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (b) send(b.textContent!) }
-
 // ---- Fusion: only does something when the page is open inside the add-in.
 const link = fusion(p => {
   let ready: Ready; try { ready = prepare(p.positions, { sure: true }) } catch (e) { return trouble(e instanceof Refused ? e.trouble : whyNot('')) }
@@ -1290,10 +1163,9 @@ const opening = new Opening(v, () => {
   if (v.broken) return `It breaks at about ${num(kgOf() / shown().peak)} kg. It has to hold ${num(kgOf())} kg.`
   if (!chosen) return settled && compared && !bestTry ? `Comparing ${compared.toLocaleString('en')} ways to brace it.` : bestTry && settled ? `Solving the best shapes in full. The top one holds ${num(worstKg() / bestTry.peak)} kg with ${num(bestTry.grams)} g more plastic.` : `${num(kgOf())} kg on it is ${pct(shown().peak)} of what it can take. ${shown().peak >= 1 ? 'It would break where it glows.' : 'The bright spot is the weak point.'}`
   return `${chosen.label} added for ${num(chosen.grams)} g of plastic. Now ${pct(peak())}, so it holds about ${num(kgOf() / peak())} kg.`
-}, from => { back.glide(from); if (chosen) lookAtFix(chosen); else if (spot && result) v.lookAt(spot.at, spot.normal); else v.home(); legend(); turns() })
+}, from => { back.glide(from); clearRoom(); if (chosen) lookAtFix(chosen); else if (spot && result) v.lookAt(spot.at, spot.normal); else v.home(); legend(); turns() })
 $('dxf').onclick = () => void drawing()
 $('openOwn').onclick = () => $('file').click()
-$('enterAsk').onclick = () => { opening.leave(); asking(true) }
 // Inside Fusion people come to work on their own part, so the opening is skipped.
 if (window.adsk || location.hash === '#tool') opening.leave('quick')
 void link.ready(() => { opening.leave('quick'); $('tFusion').hidden = false })

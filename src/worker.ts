@@ -1,12 +1,12 @@
 import wasm from 'manifold-3d/manifold.wasm?url'
-import { Analysis, GOAL, jobName, scoreOf, type Found, type Ask, type Fix, type Job, type Kind, type Known, type Rater, type Score, type Why } from './engine/analyze'
+import { Analysis, GOAL, jobName, scoreOf, type Found, type Fix, type Job, type Known, type Rater, type Score, type Sketch, type Why } from './engine/analyze'
 import { solids } from './engine/cut'
 import { smooth } from './engine/smooth'
 import { openness } from './engine/shade'
 import type { Answer, Task } from './helper'
 import ready from './engine/found.json'
 
-export type Request = { type: 'job'; job: Job } | { type: 'change'; id: number; kind: Kind; ask: Ask } | { type: 'lighter'; id: number } | { type: 'space'; id: number; space: Pick<Job, 'room' | 'keep' | 'taken'> }
+export type Request = { type: 'job'; job: Job } | { type: 'lighter'; id: number } | { type: 'space'; id: number; space: Pick<Job, 'room' | 'keep' | 'taken'> }
 export type Reply =
   | { type: 'cubes'; at: Float32Array; h: number; count: number }
   /** soft shading for the picture */
@@ -20,6 +20,10 @@ export type Reply =
   | { type: 'refused'; list: { id: Fix['id']; why: Why }[] }
   /** how many braces were just compared, and some of the best as lines: x y z x y z strength */
   | { type: 'look'; pairs: number; lines: Float32Array }
+  /** This part was searched ahead of time, so only the best designs are tested now. */
+  | { type: 'saved'; tries: number }
+  /** arms being compared right now, and by which helper */
+  | { type: 'sketch'; who: number; tries: number; bars: Float32Array }
   /** The space changed and the search starts over. Everything sent before this belongs to the old one. */
   | { type: 'again'; id: number }
   | { type: 'round'; i: number; of: number }
@@ -36,7 +40,7 @@ const send = (m: Reply) => {
 let a: Analysis
 
 /** Share the designs between processor cores. Falls back to this one when helpers cannot start. */
-function team(job: Job, known: Known): Rater & { stop(): void } {
+function team(job: Job, known: Known, news: (who: number, s: Sketch) => void): Rater & { stop(): void } {
   const size = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 3)), waiting: { task: Task; done(a: Answer): void }[] = [], busy = new Map<Worker, typeof waiting[number]>(), free: Worker[] = [], all = new Set<Worker>(); let over = false
   const here = ({ design, full, weave }: Task): Answer => { if (weave) return { score: null, fix: null, woven: a.weave(weave) }; return { score: full ? null : scoreOf(a.build(design)), fix: full ? a.full(design, full.id, full.pick) : null } }
   const next = () => {
@@ -47,12 +51,12 @@ function team(job: Job, known: Known): Rater & { stop(): void } {
   try {
     for (let i = 0; i < size; i++) {
       const w = new Worker(new URL('./helper.ts', import.meta.url), { type: 'module' })
-      w.onmessage = (e: MessageEvent<Answer>) => { if (over) return; if (e.data.bad) return lost(w); const q = busy.get(w)!; busy.delete(w); free.push(w); q.done(e.data); next() }
+      w.onmessage = (e: MessageEvent<Answer>) => { if (over) return; if (e.data.sketch) return news(i, e.data.sketch); if (e.data.bad) return lost(w); const q = busy.get(w)!; busy.delete(w); free.push(w); q.done(e.data); next() }
       w.onerror = e => { console.warn('helper', e.message); lost(w) }
       w.postMessage({ job, known }); all.add(w); free.push(w)
     }
   } catch (err) { console.warn(err) }
-  const give = (task: Task) => new Promise<Answer>(done => { if (over) return; waiting.push({ task, done }); next() })
+  const give = (task: Task) => new Promise<Answer>(done => { if (over) return; const q = { task, done }; /* A finished fix never waits behind drawings that are still being compared. */ if (task.full) waiting.unshift(q); else waiting.push(q); next() })
   return { score: async design => (await give({ design })).score, finish: async (design, id, pick) => (await give({ design, full: { id, pick } })).fix, weave: async weave => (await give({ weave })).woven ?? [], stop: () => { over = true; for (const w of all) w.terminate(); all.clear() } }
 }
 
@@ -77,17 +81,18 @@ async function start(job: Job) {
 let turn = 0, helpers: { stop(): void } | null = null
 async function search() {
   // A search that was replaced goes quiet. Its helpers stop, so it never gets another answer.
-  const mine = ++turn, tell = (m: Reply) => { if (mine === turn) send(m) }, now = a; helpers?.stop(); helpers = null; let others: ReturnType<typeof team> | undefined
+  const mine = ++turn, tell = (m: Reply) => { if (mine === turn) send(m) }, now = a, news = (who: number, s: Sketch) => tell({ type: 'sketch', who, ...s }); now.watch = s => news(-1, s); helpers?.stop(); helpers = null; let others: ReturnType<typeof team> | undefined
   try {
     // The examples were searched ahead of time, so only their best drawings are solved again here.
     const had = (ready as unknown as Record<string, Found>)[jobName(now.job)]
     if (had) {
+      tell({ type: 'saved', tries: had.tries })
       // The best one is solved right here, where the part is already prepared, with the whole computer to itself. The helpers do the rest.
       const [first, ...rest] = had.list; now.kit = await kit; const best = first && now.full(first.d, first.id, first.pick); if (best) tell({ type: 'fix', fix: best })
       await new Promise(done => setTimeout(done)); if (mine !== turn) return
-      const all = others = helpers = team(now.job, now.known); await Promise.all(rest.map(async q => { const fix = await all.finish(q.d, q.id, q.pick); if (fix) tell({ type: 'fix', fix }) })); tell({ type: 'refused', list: now.refused() }); tell({ type: 'done', tries: had.tries }); return
+      const all = others = helpers = team(now.job, now.known, news); await Promise.all(rest.map(async q => { const fix = await all.finish(q.d, q.id, q.pick); if (fix) tell({ type: 'fix', fix }) })); tell({ type: 'refused', list: now.refused() }); tell({ type: 'done', tries: had.tries }); return
     }
-    let tries = 0; others = helpers = team(now.job, now.known)
+    let tries = 0; others = helpers = team(now.job, now.known, news)
     await now.improve((id, score) => { if (score) tries++; tell({ type: 'trying', id, score, count: tries }) }, fix => tell({ type: 'fix', fix }), others, undefined, v => tell({ type: 'look', pairs: v.pairs, lines: v.lines })); tell({ type: 'refused', list: now.refused() })
     tell({ type: 'done' })
   } finally { others?.stop() }
@@ -104,6 +109,6 @@ onmessage = async (e: MessageEvent<Request>) => {
     return
   }
   let fix: Fix | null = null
-  try { fix = m.type === 'change' ? a.one(m.kind, m.ask) : a.lighter(a.kit?.cut ?? null, (i, of) => send({ type: 'round', i, of })) } catch (err) { console.warn(m.type, err) }
+  try { fix = a.lighter(a.kit?.cut ?? null, (i, of) => send({ type: 'round', i, of })) } catch (err) { console.warn(m.type, err) }
   send({ type: 'changed', id: m.id, fix })
 }

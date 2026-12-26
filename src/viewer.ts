@@ -297,7 +297,7 @@ export class Viewer {
   /** lay: which way up it prints. quiet: just show it, without printing it again. */
   setPart(original: Float32Array, fine: Float32Array, normals: Float32Array, lay: Lay, ready?: () => void, quiet = false, lines?: Int32Array) {
     this.runs = []; this.making = null; this.lean = undefined; this.tilted = false; for (const u of [this.u, this.pu]) u.uRows.value.z = 0
-    this.mend(true); this.dropCubes(); this.ghost(null, undefined, true); this.web(null); this.setPatch(null, true); this.markers.clear()
+    this.mend(true); this.dropCubes(); this.ghost(null, undefined, true); this.web(null); this.sketch(null); this.setPatch(null, true); this.markers.clear()
     if (this.edges) { this.root.remove(this.edges); this.edges.geometry.dispose(); (this.edges.material as T.Material).dispose() }
     if (this.body) { this.root.remove(this.body); this.body.geometry.dispose(); this.body.material.dispose() }
     const g = geometry(fine, normals), other = original !== this.pickMesh?.geometry.getAttribute('position').array
@@ -461,16 +461,19 @@ export class Viewer {
     const dir = n.multiplyScalar(0.8).add(v.multiplyScalar(0.7)); if (dir.length() < 0.2) dir.set(0.6, -0.7, 0.3)
     dir.normalize(); if (dir.z < -0.35) { dir.z = -0.35; dir.normalize() }
     // The whole part stays in the picture.
-    this.flyTo(q.clone().multiplyScalar(0.35).add(dir.multiplyScalar(this.size * (this.camera.aspect < 1 ? 5.4 : 4.5))), q.clone().multiplyScalar(0.35))
+    this.flyTo(q.clone().multiplyScalar(0.35).add(dir.multiplyScalar(this.size * (this.camera.aspect < 1 ? 5.4 : 4.5) * this.back)), q.clone().multiplyScalar(0.35))
   }
 
   /** Walks around to another side, from as far away as the usual view, and a little higher in the picture, clear of the cards below. */
   walkTo(dir: number[], seconds: number) { const low = new T.Vector3(0, 0, -0.17 * this.size); this.flyTo(new T.Vector3(...dir).normalize().multiplyScalar(this.homeView().r * this.size).add(low), low, seconds) }
 
+  /** Keep the bottom of the picture free for this many pixels: the part moves up and new views stand back a little. */
+  roomBelow(px: number) { if (this.opening) return; this.shiftY.to = -px / 2; this.back = px ? 1 + Math.min(0.32, px / Math.max(1, this.canvas.clientHeight) * 0.75) : 1; if (calm) this.shiftY.x = this.shiftY.to }
+  private back = 1
   /** Look along a direction at a point, with the whole part still in the picture. */
   lookFrom(at: number[], dir: number[]) {
     const q = this.world(at).multiplyScalar(0.3)
-    this.flyTo(q.clone().add(new T.Vector3(...dir).normalize().multiplyScalar(this.size * (this.camera.aspect < 1 ? 5.6 : 4.5))), q)
+    this.flyTo(q.clone().add(new T.Vector3(...dir).normalize().multiplyScalar(this.size * (this.camera.aspect < 1 ? 5.6 : 4.5) * this.back)), q)
   }
 
   world(at: number[]) { return new T.Vector3(...at).sub(this.center) }
@@ -640,6 +643,38 @@ export class Viewer {
     for (const q of [...this.trials]) {
       q.now += Math.max(-dt / 0.45, Math.min(dt / 0.3, q.to - q.now)); q.m.material.opacity = Math.max(0, q.now)
       if (q.to === 0 && q.now <= 0) { this.dropTrial(q); this.trials.splice(this.trials.indexOf(q), 1) }
+    }
+  }
+
+  /** The arms the search is trying right now. They slide from one drawing to the next, so you can watch it look for the best spot. */
+  private beams: { m: T.Mesh<T.BoxGeometry, T.MeshPhysicalMaterial>; now: Float32Array; to: Float32Array; k: number; on: boolean }[] = []
+  private box = new T.BoxGeometry(1, 1, 1)
+  private rim = new T.EdgesGeometry(this.box)
+  private rimLook = new T.LineBasicMaterial({ color: '#ffe2c4', transparent: true, opacity: 0.9 })
+  private stack = 2
+  sketch(bars: Float32Array | null, axis = this.stack) {
+    if (this.parts) bars = null
+    this.stack = axis; const n = bars ? bars.length / 8 : 0
+    while (this.beams.length < n) {
+      const m = new T.Mesh(this.box, this.orange.clone()); m.material.opacity = 0.86; m.matrixAutoUpdate = false; m.frustumCulled = false; m.visible = false; m.renderOrder = 2
+      const e = new T.LineSegments(this.rim, this.rimLook); e.frustumCulled = false; e.renderOrder = 3; m.add(e); this.root.add(m); this.beams.push({ m, now: new Float32Array(8), to: new Float32Array(8), k: 0, on: false })
+    }
+    for (const [i, b] of this.beams.entries()) {
+      b.on = i < n; if (!b.on) continue
+      b.to.set(bars!.subarray(i * 8, i * 8 + 8))
+      // An arm has no front or back. Without this it would spin around when its ends trade places.
+      const far = (o: number) => { let s = 0; for (let k = 0; k < 3; k++) s += (b.now[k] - b.to[o + k]) ** 2 + (b.now[3 + k] - b.to[3 - o + k]) ** 2; return s }
+      if (b.k > 0 && far(3) < far(0)) for (let k = 0; k < 3; k++) { const t = b.to[k]; b.to[k] = b.to[3 + k]; b.to[3 + k] = t }
+      if (b.k <= 0 || calm) b.now.set(b.to)
+    }
+  }
+  private slide(dt: number) {
+    const x = new T.Vector3(), y = new T.Vector3(), z = new T.Vector3().setComponent(this.stack, 1), a = new T.Vector3(), b = new T.Vector3(), near = calm ? 1 : 1 - Math.exp(-dt * 8)
+    for (const q of this.beams) {
+      q.k = calm ? +q.on : Math.max(0, Math.min(1, q.k + (q.on ? dt : -dt) / 0.28)); q.m.visible = q.k > 0; if (!q.m.visible) continue
+      for (let i = 0; i < 8; i++) q.now[i] += (q.to[i] - q.now[i]) * near
+      a.fromArray(q.now, 0); b.fromArray(q.now, 3); x.subVectors(b, a); const L = x.length() || 1e-3; x.divideScalar(L); y.crossVectors(z, x).normalize()
+      const s = even(q.k); q.m.matrix.makeBasis(x.multiplyScalar(L), y.multiplyScalar(Math.max(1e-3, q.now[6] * s)), z.clone().multiplyScalar(Math.max(1e-3, q.now[7]))).setPosition(a.add(b).multiplyScalar(0.5)); q.m.matrixWorldNeedsUpdate = true
     }
   }
 
@@ -881,7 +916,7 @@ export class Viewer {
     this.cubeU.uTime.value = t; this.pose.updateMatrixWorld(true); this.pose.worldToLocal(this.u.uEye.value.copy(this.camera.position)).add(this.center)
     // The force and supports appear once the part stands ready for the test.
     this.markers.group.visible = !this.making && !this.parts && !this.tilted
-    this.fall(dt); this.fadeTrials(dt); this.weave(dt)
+    this.fall(dt); this.fadeTrials(dt); this.weave(dt); this.slide(dt)
     if (this.body) this.markers.update(t, this.u.uShow.value ? Math.max(0, this.load.x) : null, this.moved, calm)
     this.controls.update()
     // Whatever happens to the view, the part never gets lost.
