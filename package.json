@@ -1,6 +1,7 @@
 {
   "name": "fracture",
   "private": true,
+  "description": "See where your 3D print will break, then make it stronger with the least plastic.",
   "version": "0.1.0",
   "type": "module",
   "scripts": {

@@ -1,26 +1,51 @@
 # Fracture
 
-A website that finds where a 3D-printed part will probably break and suggests stronger or lighter versions to copy into your CAD.
+**See where your 3D print will break. Then make it stronger with the least plastic.**
 
-Built for ForgeHacks December 2026. Work started December 22, 2026.
+Drop in a part, say how it is held and how much it carries. Fracture tests it in your browser, shows the spot that breaks, and designs a fix you can copy into your CAD.
+
+![Fracture's opening: a 3D printer printing a drive arm](docs/1-print.jpg)
+
+| It breaks at 10.2 kg | 1.7 g of plastic later, it holds 28.1 kg |
+| --- | --- |
+| ![The drive arm snapped at its weak spot](docs/2-snap.jpg) | ![The same arm with a truss added in orange](docs/3-fixed.jpg) |
+
+*Every picture here is the running site. The numbers come from its own test of the arm with 14 kg on it, and they are estimates.*
 
 ## The problem
 3D prints break at one weak spot, and it is hard to see before it happens. So people guess: more infill, thicker walls, a rib at the crack. That costs plastic and time, and the best place for new plastic is often somewhere else. Professional strength software can answer this, but it is slow to learn.
 
 ## How Fracture solves it
-It tests the part in the browser, shows the spot that breaks and why, then compares thousands of trusses and solves the best ones in full 3D. Each result says **what was wrong** and **how it was solved** in plain words, with the numbers from that test. The fix is one sketch and one extrude to copy into your CAD.
+Each result says **what was wrong** and **how it was solved** in plain words, with the numbers from that test.
 
-## Use it
-1. **Open your part** (STL, OBJ or 3MF) or pick an example.
-2. **Use:** pick how the part is used (on a wall, on a table, hanging, pulled apart) and its sides are chosen for you. Or click the sides yourself.
-3. **Weight:** say how much weight it carries.
-4. **Result:** see if it holds. Fracture then tests shapes on the part and shows the lightest one that holds twice your weight.
-5. **Best way to print it:** see how much the part holds printed on its side, upright or on its back, and which ways need supports. Tap one to see its layers, or let the 3D printer print it that way and test it again.
-6. Download the stronger part, follow the CAD steps, or only change the walls in your slicer.
+![A result: the arm now holds 28.1 kg, with what was wrong and how it was solved](docs/4-result.jpg)
 
-If nothing it tries reaches twice the weight, it shows the best one found and says so. Several loads, plastics, infill, bending and a PDF report sit in the step they belong to.
+- **It finds fixes you would not guess.** It compares thousands of trusses and solves the best ones in full 3D. On this arm, the piece that works hardest sits 62 mm away from the crack.
+- **It uses little plastic.** Pick the lightest fix that holds twice your weight, or the strongest one.
+- **It fits your CAD.** A truss fix is one sketch and one extrude. Get the steps, a DXF sketch or an STL.
+- **It respects your space.** Fixes stay inside the part's outer size, and away from the sides you mark, unless you say otherwise.
+- **It keeps your file private.** The model is opened, solved and changed on your own computer. It is never uploaded.
+- **It tells you when something is wrong** with a file: damaged, too big, in the wrong unit, or several parts in one.
 
-**The shape often has to fit somewhere.** So fixes stay inside the outer size of your part unless you say it can grow, or that it must not change at all. You can also click the sides something else touches: no fix goes in front of them. If a fix is still in the way, press "It is in the way" and it searches again with that place kept empty.
+### Simple first, every tool when you want it
+Everyone starts in a simple view with three steps. **Advanced** opens all the tools: stress, limit, polarized light and bending views, a before and after slider, a break test, and STL, DXF and PDF export.
+
+![The Advanced view with the before and after slider](docs/5-advanced.jpg)
+
+## Try it
+```bash
+npm install
+npm run dev
+```
+Open the address it prints. No file? Press **Try this arm**.
+
+1. **Use:** pick how the part is used, and its sides are chosen for you. Or click them yourself.
+2. **Weight:** say how much it carries.
+3. **Result:** see if it holds, pick a fix, then download it or draw it in your CAD.
+
+You can also see how much the part holds printed on its side, upright or on its back, and which ways need supports. If nothing reaches twice the weight, Fracture shows the best it found and says so.
+
+Built for ForgeHacks December 2026. Work started December 22, 2026. Made with TypeScript, three.js, Manifold and Claude.
 
 ## How it finds the best fix
 **It draws trusses, not patches.** The best place for new plastic is often far from where the part breaks, and several thin arms that share the load beat one thick rib.
@@ -77,13 +102,8 @@ Estimates for parts printed without defects, with small bends. Use them to compa
 
 Material values: Bambu Lab PETG Basic, ABS and TPU 95A data sheets, UltiMaker ABS, Polymaker PolyMide CoPA, and typical published values for PLA. Infill stiffness: Bean, Lopez-Anido and Vel, Applied Sciences 2022, 12, 2180.
 
-## Run
-```bash
-npm install
-npm run dev
-./runtests.sh
-```
-The 3D file is opened, solved and changed in the visitor's own browser. It is never uploaded.
+## Tests, assistant and hosting
+Run all the tests with `./runtests.sh`.
 
 Everything except the assistant works without a key. For the assistant, sign in or set a key first:
 ```bash
