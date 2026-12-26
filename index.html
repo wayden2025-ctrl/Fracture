@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fracture: strength check for 3D-printed parts</title>
+  <meta name="description" content="Open a 3D model, show where it is fixed and what pushes on it, see where it would break, and get a stronger version with the least extra plastic.">
+  <meta name="theme-color" content="#0f2227">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <!-- Only the teal background shows until the design, the fonts and the first 3D picture are ready. If the script never says so, the page shows by itself after 8 seconds. -->
+  <style>
+    html { background: radial-gradient(circle at 50% 40%, #8fc3c1, #2f7f86 60%, #17474f) }
+    body { opacity: 0; animation: show .4s 8s forwards }
+    body.ready { opacity: 1; animation: arrive .6s ease }
+    @keyframes show { to { opacity: 1 } }
+    @keyframes arrive { from { opacity: 0 } }
+  </style>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body class="opening app" data-heat="calm">
+  <!-- Opened by double-clicking the file, the page cannot load its 3D parts. Say what to do instead of showing it half built. -->
+  <script>if (location.protocol === 'file:') { document.body.style.cssText = 'opacity:1;animation:none;margin:0;display:grid;place-content:center;height:100vh;text-align:center;font:600 22px/1.5 system-ui;color:#fff8ea'; document.body.textContent = 'Fracture needs its server. Run "npm run dev" in this folder, then open http://localhost:5184'; window.stop() }</script>
+  <header class="title">
+    <h1><img src="/icon.svg" alt="" width="20" height="20">Fracture</h1>
+    <span class="doc" id="doc"></span>
+    <nav class="quick"><button class="btn main" id="qOpen">Open your part</button><button class="btn" id="qSamples" aria-expanded="false" aria-controls="menu">Examples</button><button class="btn" id="qAsk">Ask for help</button><button class="btn" id="qMode" aria-pressed="false">Advanced</button></nav>
+    <input type="file" id="file" hidden>
+  </header>
+
+  <div class="tools" id="tools" role="toolbar" aria-label="All tools">
+    <div class="group"><div>
+      <button class="tool" data-do="held" title="Click the sides that are screwed, glued or held">Fixed</button>
+      <button class="tool" data-do="force" title="Click the sides that carry the weight">Push</button>
+      <button class="tool" data-do="clear" title="Click the sides no fix may block">Keep clear</button>
+      <button class="tool" data-do="layers" title="Plastic, walls, infill and direction">Print</button>
+      <button class="tool go" data-do="run" title="Test the part again">Test it</button>
+    </div><span>Set up</span></div>
+    <div class="group"><div>
+      <button class="tool" data-do="stress" title="How hard each spot works, in MPa">Stress</button>
+      <button class="tool" data-do="limit" title="How close each spot is to breaking">% of limit</button>
+      <button class="tool" data-do="light" title="Stress as it shows in clear plastic">Polarized</button>
+      <button class="tool" data-do="bend" title="Show how the part bends, drawn larger">Bending</button>
+    </div><span>Colors</span></div>
+    <div class="group"><div>
+      <button class="tool" data-do="compare" title="Drag a slider across the old and new part">Before / after</button>
+      <button class="tool" data-do="snap" title="Load it until it cracks">Break it</button>
+      <button class="tool" data-do="lighter" title="Remove plastic that does no work">Less plastic</button>
+    </div><span>Results</span></div>
+    <div class="group"><div>
+      <button class="tool" data-do="fit" title="Show the whole part">Center</button>
+      <button class="tool" data-do="edges" title="Show or hide the edge lines">Edges</button>
+    </div><span>View</span></div>
+    <div class="group"><div>
+      <button class="tool" data-do="save" title="Download the part on screen">STL</button>
+      <button class="tool" data-do="sketch" title="Download the fix as a sketch for CAD">DXF</button>
+      <button class="tool" data-do="report" title="Save a PDF report">Report</button>
+    </div><span>Save</span></div>
+  </div>
+  <div class="menu" id="menu" hidden></div>
+
+  <main>
+    <aside class="ask" id="chatbox" aria-label="Assistant" hidden>
+      <div class="askhead"><h2>Assistant</h2><button class="link" id="chatNew">Start over</button><button class="btn" id="chatClose">Close</button></div>
+      <div id="chat" role="log" aria-live="polite"></div>
+      <div id="ideas"><p>I can show you how anything here works, or do it for you.</p></div>
+      <p id="chatStatus" role="status" hidden></p>
+      <form id="chatForm"><label for="chatText" class="hide">Message</label><textarea id="chatText" rows="2" maxlength="1500" placeholder="What do you want to do?"></textarea><button class="btn main" id="chatSend">Send</button></form>
+      <p class="note">Your messages, the study and the face sizes go to Claude. The model file stays on this device.</p>
+    </aside>
+    <nav class="tree" id="tree" aria-label="Parts of this test"></nav>
+    <section class="stage" id="stage" aria-label="3D view">
+      <canvas id="backdrop" aria-hidden="true"></canvas>
+      <div class="huge" id="huge" aria-hidden="true"></div>
+      <canvas id="view" tabindex="0" aria-label="3D view of the part. Drag to turn it, scroll to zoom."></canvas>
+      <div class="legend" id="legend" hidden><select id="colors" aria-label="What the colors show"><option value="stress">Stress (MPa)</option><option value="limit">Used of limit</option><option value="light">Polarized light</option></select><div class="scale"><div id="ramp"></div><ol id="ticks"></ol></div><button class="link" id="tBend" aria-pressed="false">Show bending</button><span class="newkey" id="newKey" hidden>Added plastic</span></div>
+      <div id="labels" aria-hidden="true"></div>
+      <div class="cube" id="cube" role="group" aria-label="View direction"><div id="cubeBox"></div></div>
+      <button class="center" id="tFit" title="Show the whole part">Center</button>
+      <div class="probe" id="tag" hidden><i></i><div><b></b><span></span></div></div>
+      <div class="sides" id="sides" hidden><p id="sideA"></p><p id="sideB"></p><div class="split" id="split" role="slider" tabindex="0" aria-label="Before and after divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><i></i></div></div>
+      <div class="load" id="loadbar" hidden>
+        <button id="play" aria-label="Play the load"></button>
+        <label for="load">Load</label>
+        <div class="track"><input type="range" id="load" min="0" max="1000"><i id="limitMark"><em></em></i></div>
+        <output id="loadKg"></output><span id="loadState"></span>
+      </div>
+      <div class="open" id="opening">
+        <div class="brand"><img src="/icon.svg" alt="" width="30" height="30">Fracture</div>
+        <div class="say"><h2>See where your print breaks. <br>Then make it stronger.</h2>
+          <button class="upload" id="openOwn"><svg viewBox="0 0 72 72" aria-hidden="true"><path class="bed" d="M6 46 36 60 66 46 36 32Z"/><path class="side" d="M22 26 36 33V51L22 44Z"/><path class="front" d="M50 26 36 33V51L50 44Z"/><path class="lid" d="M22 26 36 19 50 26 36 33Z"/><path class="way" d="M36 2V14M30.500 9 36 14.500 41.500 9"/></svg><span><b id="upTitle">Drop your 3D file here</b><span id="upText"><span class="mouse">or click to choose it</span><span class="touch">Tap to choose it</span></span><small>One part at a time, not a whole project. STL, OBJ or 3MF</small></span></button>
+          <div class="starts"><button class="btn" id="enter">No file? Try this arm</button><button class="btn" id="enterAsk">Ask for help</button></div></div>
+        <div class="live"><div class="choices" id="openChoices" role="group" aria-label="Ways to fix it" hidden></div>
+        <p class="now" id="now" role="status"></p></div>
+      </div>
+      <div class="drop" id="drop" hidden><i></i><i></i><i></i><i></i><p><b>Let go to test it</b>STL, OBJ or 3MF</p></div>
+    </section>
+
+    <aside class="props" id="props" aria-label="Steps">
+      <ol class="rail" id="rail"><li><button data-step="use"><b>1</b>Use</button></li><li><button data-step="weight"><b>2</b>Weight</button></li><li><button data-step="results"><b>3</b>Result</button></li></ol>
+      <section class="notes" id="notes" role="status" aria-label="About this file"></section>
+      <div data-view="use">
+        <h2>How will you use it?</h2>
+        <div class="uses" id="uses" role="group" aria-label="Ways to use the part"></div>
+        <button class="btn wide" id="byHand">None of these. I will click the sides</button>
+      </div>
+      <div data-view="held">
+        <h2>Where is it fixed?</h2><p>Click that side on the part. It turns green.</p>
+        <div class="picks" id="heldPicks" role="group" aria-label="Quick choices"></div>
+        <div class="picked"><span id="heldText"></span><button class="link" data-clear="held">Clear</button></div>
+      </div>
+      <div data-view="force">
+        <h2 id="forceTitle">Where does the weight go?</h2><p>Click that side on the part. It turns blue.</p>
+        <div class="picks" id="pushPicks" role="group" aria-label="Quick choices"></div>
+        <div class="picked"><span id="pushText"></span><button class="link" data-clear="push">Clear</button></div>
+        <h3>Which way?</h3>
+        <div class="ways" id="ways" role="group" aria-label="Direction"><button data-way="0,0,-1">Down</button><button data-way="0,0,1">Up</button><button data-way="in">Into it</button><button data-way="out">Pull away</button></div>
+      </div>
+      <div data-view="weight">
+        <h2>How much weight?</h2>
+        <div class="heavy"><label class="unit"><input id="kg" type="number" min="0.01" max="5000" step="any" inputmode="decimal" aria-label="Weight in kg"><i>kg</i></label><input type="range" id="kgSlide" min="0" max="1000" aria-label="Weight"></div>
+        <div class="things" id="things" role="group" aria-label="Everyday weights"></div>
+      </div>
+      <div data-view="clear">
+        <h2>Which sides must stay clear?</h2><p>Click each side that touches or slides past something. No fix will go in front of it.</p>
+        <div class="picks" id="clearPicks" role="group" aria-label="Quick choices"></div>
+        <div class="picked"><span id="clearText2"></span><button class="link" id="clearNone">Clear</button></div>
+      </div>
+      <div data-view="held force clear" class="field more"><span id="brushLabel">Click selects</span><div class="seg" id="brush" role="group" aria-labelledby="brushLabel"><button data-brush="face" aria-pressed="true">Whole side</button><button data-brush="spot" aria-pressed="false">Small spot</button></div></div>
+      <div data-view="force"><details class="fold" id="moreLoad"><summary>More settings</summary>
+        <div class="field"><label for="loadName">Name</label><input id="loadName" maxlength="24"></div>
+        <div class="field"><label for="dir">Exact direction</label><select id="dir"><option value="0,0,-1">Down (−Z)</option><option value="0,0,1">Up (+Z)</option><option value="1,0,0">+X</option><option value="-1,0,0">−X</option><option value="0,1,0">+Y</option><option value="0,-1,0">−Y</option><option value="in">Into the face</option><option value="out">Away from the face</option></select></div>
+        <div class="field"><button class="link" id="addLoad">Add another load</button><button class="link" id="dropLoad">Remove this load</button></div></details>
+      </div>
+      <div data-view="weight" class="space" id="space">
+        <h3 id="roomTitle">Can its shape change?</h3>
+        <div class="rooms" id="rooms" role="group" aria-labelledby="roomTitle"><button data-room="box">Same size</button><button data-room="open">Can grow</button><button data-room="same">Not at all</button></div>
+        <p id="roomText"></p>
+        <div class="picked"><span id="clearText"></span><button class="link" id="toClear">Pick sides</button></div>
+      </div>
+      <div data-view="weight" class="field more"><span id="printLine"></span><button class="link" id="toPrint">Change</button></div>
+      <div data-view="layers">
+        <h2>How will you print it?</h2><p>Use the same settings as your slicer.</p>
+        <div class="field"><label for="material">Plastic</label><select id="material"></select></div>
+        <div class="field"><label for="walls">Walls</label><span class="unit"><input id="walls" type="number" min="1" max="12" step="1" value="3"><i>× 0.42 mm</i></span></div>
+        <div class="field"><label for="infill">Infill</label><span class="unit"><input id="infill" type="number" min="5" max="100" step="5" value="20"><i>%</i></span></div>
+        <div class="field"><label for="layers">Printed</label><select id="layers"><option value="2">Upright</option><option value="0">On its back</option><option value="1">On its side</option></select></div>
+      </div>
+      <div data-view="held" class="foot"><button class="btn main big" id="nextStep">Next</button></div>
+      <div data-view="force" class="foot"><button class="btn main big" id="nextStep2">Next</button></div>
+      <div data-view="clear" class="foot"><button class="btn main big" id="clearDone">Done</button></div>
+      <div data-view="weight layers" class="foot"><button class="btn main big" id="solve2">Test it</button></div>
+      <div data-view="solving"><h2 id="solveTitle">Testing it</h2><p id="solving"></p><strong class="count" id="solveCount"></strong><p id="solveNote" hidden>small cubes, each one pushing on the next</p></div>
+      <div data-view="results">
+        <div class="score" id="score"><h2 id="verdict"></h2><strong id="holds"></strong><p id="why"></p></div><button class="btn wide" id="snap1" data-snap><span>Watch it break</span></button><div class="seg cases" id="cases" role="group" aria-label="Load shown" hidden></div>
+        <section class="story"><h3 id="problemTitle">What is wrong</h3><p id="problem"></p></section>
+        <div class="hunt" id="hunt" hidden><b>Finding the best fixes</b><span id="huntText"></span><div id="huntDots" aria-hidden="true"></div></div>
+        <p class="note" id="noFix" hidden>No added plastic helped by 10% or more. Try a stronger plastic or another layer direction.</p><div class="foot" id="again" hidden><button class="btn main big" id="slimGo" hidden>Use less plastic</button><button class="btn main big" id="againGo">Show the fix</button></div>
+        <section class="turns" id="turns" aria-labelledby="turnsTitle" hidden><h3 id="turnsTitle">Best way to print it</h3><p id="turnsWhy">Prints split most easily between layers, so how the part lies matters.</p>
+          <div class="lies" id="lies" role="group" aria-labelledby="turnsTitle"></div><p id="turnsText" aria-live="polite"></p><button class="btn wide" id="turnsGo" hidden></button></section>
+        <details class="fold"><summary>All the numbers</summary><table id="table"></table><p class="note" id="matNote" hidden></p></details>
+      </div>
+      <div data-view="change">
+        <div class="score good"><h2 id="changeName"></h2><strong id="holds2"></strong><p id="changeWas"></p></div><h3>Pick your fix</h3><div class="choices" id="choices" role="group" aria-label="Pick your fix"></div><section class="story"><h3>What was wrong</h3><p id="problem2"></p><h3>How it was solved</h3><p id="changeWhy"></p></section><p class="note" id="pickedFrom" hidden></p>
+        <div class="pair"><button class="btn" id="compare2" aria-pressed="false">Before and after</button><button class="btn" id="snap2" data-snap><span>Break it</span></button></div>
+        <div class="fits" id="fits"><p>Must something else fit there?</p><div class="pair"><button class="btn" id="inWay">It is in the way</button><button class="btn" id="toClear2">Keep sides clear</button></div></div>
+        <div class="foot"><button class="btn main big" id="save2">Download stronger part</button><button class="btn big" id="tFusion" hidden>Put in Fusion</button></div><p class="slicer" id="slicer" hidden></p>
+        <h3 id="optionsTitle">Other ways</h3><p id="worth" hidden></p><div class="options" id="options" role="group" aria-labelledby="optionsTitle"></div>
+        <details class="fold" id="cadFold"><summary>Draw it in your CAD</summary><button class="btn" id="dxf" hidden>Download the sketch (DXF)</button><ol id="steps"></ol></details>
+        <details class="fold"><summary>All the numbers</summary><table id="changeTable" class="wide"></table></details>
+        <div class="foot"><button class="btn" id="back">Back to original</button></div>
+      </div>
+      <div data-view="results change" class="ends"><button class="btn wide" id="roomier" hidden></button><button class="btn wide" id="tReport">Save a report (PDF)</button></div>
+    </aside>
+  </main>
+  <dialog class="trouble" id="trouble" aria-labelledby="troubleTitle"><svg viewBox="0 0 72 72" aria-hidden="true"><path class="side" d="M14 24 33 33V60L14 50Z"/><path class="front" d="M58 20 39 31V58L58 47Z"/><path class="lid" d="M14 24 34 14 38 21 33 25 36 29 33 33Z"/><path class="lid" d="M40 11 58 20 39 31 42 26 38 22 43 18Z"/></svg><div><h2 id="troubleTitle"></h2><p id="troubleText"></p><p class="todo" id="troubleTodo"></p><div class="fixes" id="troubleUnits"></div><div class="fixes"><button class="btn main" id="troublePick">Choose another file</button><button class="btn" id="troubleClose">Close</button></div></div></dialog>
+
+  <footer class="status"><span id="hint" role="status"></span><div class="bar" id="bar" hidden><i></i></div><span class="safe">Estimate. Not a safe load rating.</span><span>mm, kg, MPa</span></footer>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

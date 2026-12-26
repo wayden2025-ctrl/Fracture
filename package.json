@@ -1,0 +1,29 @@
+{
+  "name": "fracture",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "start": "node --env-file-if-exists=.env server/index.mjs",
+    "examples": "rolldown tools/find.ts --format esm --platform node -o node_modules/.find.mjs --external manifold-3d && node node_modules/.find.mjs src/engine/found.json"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource-variable/inter": "^5.3.2",
+    "jspdf": "^4.2.1",
+    "manifold-3d": "^4.0.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^4.1.12"
+  }
+}

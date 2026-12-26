@@ -1,0 +1,11 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "addin",
+  "id": "4f1e7a52-0c3b-4d0e-9a57-6b7f0f5d2c11",
+  "author": "Fracture",
+  "description": { "": "Check where a 3D-printed part will break, without exporting it." },
+  "version": "1.0.0",
+  "runOnStartup": false,
+  "supportedOS": "windows|mac",
+  "editEnabled": true
+}

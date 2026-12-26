@@ -1,0 +1,27 @@
+/** Small line icons. */
+const i = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`
+export const icons: Record<string, string> = {
+  held: i('<path d="M7 5h13v5H7z"/><path class="b" d="M7 3v18M7 6L3 9M7 11l-4 3M7 16l-4 3"/>'),
+  force: i('<path d="M3 20h18M5 20v-4h14v4"/><path class="b" d="M12 3v10M8.5 9.5L12 13l3.5-3.5"/>'),
+  layers: i('<path d="M4 17h16M4 13h16"/><path class="b" d="M4 9h16M4 5h16M4 21h16"/>'),
+  run: i('<circle cx="12" cy="12" r="9"/><path class="f" d="M10 8l6 4-6 4z"/>'),
+  stress: i('<path d="M4 20V4h16v16z"/><path class="b" d="M4 15c5 0 5-6 10-6h6M4 11c3 0 4-3 6-7"/>'),
+  limit: i('<path d="M4 17a8 8 0 1 1 16 0"/><path class="b" d="M12 17l4-6"/>'),
+  bend: i('<path d="M4 4v16M4 8h16" stroke-dasharray="2 2"/><path class="b" d="M4 8c8 0 13 3 16 10M20 13v5h-5"/>'),
+  light: i('<circle cx="12" cy="12" r="9"/><path class="b" d="M12 3v18M7 5.500v13M17 5.500v13"/>'),
+  fit: i('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="b" d="M9 9h6v6H9z"/>'),
+  edges: i('<path class="b" d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/><path stroke-dasharray="2 2" d="M12 12l8-4.500M12 12v9M12 12L4 7.500"/>'),
+  save: i('<path d="M4 15v5h16v-5"/><path class="b" d="M12 3v12M8 11l4 4 4-4"/>'),
+  part: i('<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/><path d="M4 7.500l8 4.500 8-4.500M12 12v9"/>'),
+  mesh: i('<path d="M4 4h16v16H4z"/><path class="b" d="M4 9.300h16M4 14.600h16M9.300 4v16M14.600 4v16"/>'),
+  spot: i('<circle cx="12" cy="12" r="8"/><path class="b" d="M12 7v6M12 16v1"/>'),
+  change: i('<path d="M4 20V4h6v10h10v6z"/><path class="b" d="M10 14L20 4M20 4v5M20 4h-5"/>'),
+  compare: i('<path d="M3 5h8v14H3z"/><path class="b" d="M13 5h8v14h-8z"/>'),
+  report: i('<path d="M6 3h9l4 4v14H6z"/><path class="b" d="M9 12h7M9 16h7M9 8h3"/>'),
+  lighter: i('<path d="M4 20V4h6v10h10v6z"/><path class="b" d="M13 7h7"/>'),
+  fusion: i('<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/><path class="b" d="M12 8v8M8 12h8"/>'),
+  clear: i('<path d="M4 6h6v12H4z"/><path class="b" d="M14 4v3M14 10.500v3M14 17v3M20 4v3M20 10.500v3M20 17v3"/>'),
+  sketch: i('<path d="M4 20h16V4z"/><path class="b" d="M2 20h4M18 20h4M20 2v4"/>'),
+  snap: i('<path d="M10 6H3v12h6l2-4-3-3z"/><path class="b" d="M14 6h7v12h-8l2-4-3-3z"/>'),
+  play: i('<path class="k" d="M8 5l11 7-11 7z"/>'), pause: i('<path class="k" d="M7 5h4v14H7zM13 5h4v14h-4z"/>'),
+}
